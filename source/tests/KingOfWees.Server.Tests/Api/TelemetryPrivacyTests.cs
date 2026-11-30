@@ -16,7 +16,7 @@ public sealed class TelemetryPrivacyTests
     [Fact]
     public async Task Request_traces_carry_no_ip_address_user_agent_or_query_string()
     {
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = new KingApiFactory().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
@@ -43,7 +43,7 @@ public sealed class TelemetryPrivacyTests
     [Fact]
     public async Task Request_traces_carry_no_forwarded_visitor_address()
     {
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = new KingApiFactory(settings: [("King:Proxy:TrustForwardedFor", "true")])
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
@@ -66,7 +66,7 @@ public sealed class TelemetryPrivacyTests
     public async Task Request_traces_never_carry_the_admin_key()
     {
         const string key = "telemetry-admin-key";
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = new KingApiFactory(settings: [("King:Admin:KeyHash", AdminKeyHasher.Hash(key))])
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
@@ -91,7 +91,7 @@ public sealed class TelemetryPrivacyTests
     {
         const string key = "telemetry-admin-key";
         const string name = "Telemetry-Admin-Name";
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = new KingApiFactory(settings: [("King:Admin:KeyHash", AdminKeyHasher.Hash(key))])
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
@@ -116,7 +116,7 @@ public sealed class TelemetryPrivacyTests
     {
         const string key = "telemetry-admin-key";
         const string note = "Telemetry-Hide-Note";
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         var exported = new ExportedLogText();
         var app = new KingApiFactory(settings: [("King:Admin:KeyHash", AdminKeyHasher.Hash(key))]);
         await using var factory = app.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -237,15 +237,12 @@ public sealed class TelemetryPrivacyTests
     }
 
     // The request's activity stops (and is exported) just after the response completes, so wait for it.
-    private static async Task<Activity> ServerSpan(List<Activity> spans, ActivityTraceId traceId)
+    private static async Task<Activity> ServerSpan(ExportedSpans spans, ActivityTraceId traceId)
     {
         for (var attempt = 0; attempt < 50; attempt++)
         {
-            lock (spans)
-            {
-                var span = spans.SingleOrDefault(s => s.Kind == ActivityKind.Server && s.TraceId == traceId);
-                if (span is not null) return span;
-            }
+            var span = spans.SingleOrDefault(s => s.Kind == ActivityKind.Server && s.TraceId == traceId);
+            if (span is not null) return span;
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
         throw new Xunit.Sdk.XunitException("No server span was exported within one second.");

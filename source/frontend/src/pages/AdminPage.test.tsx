@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ActivityRecord, AdminSignIn, AdminTouched, HiddenDevice } from '../king/admin';
-import { ApiError } from '../king/api';
+import type { ActivityPage, ActivityRecord, AdminSignIn, AdminTouched, HiddenDevice } from '../king/admin';
+import { ApiError, type KingEventView } from '../king/api';
 import { ADMIN_KEY, adminSpot, device, event, fakeAdminApi, hiddenPhoto, NOW, SIGN_IN } from '../test/fakeApi';
 import { renderInEnglish } from '../test/render';
 import { AdminPage } from './AdminPage';
@@ -134,6 +134,45 @@ describe('AdminPage — with a key', () => {
 
     expect(api.unhideEntry).toHaveBeenCalledWith(SIGN_IN, 'e1');
     expect(await screen.findByText('No hidden entries.')).toBeInTheDocument();
+  });
+
+  it('keeps an entry shown again when an answer asked before that arrives after it', async () => {
+    // The lists load again whenever the sign-in changes — and twice at once under StrictMode (development, and so the
+    // e2e run): the earlier load's answer is out of date by the time it arrives.
+    const entry = event({ id: 'e1', reporterName: 'Kael' });
+    const api = fakeAdminApi({ hiddenEntries: [entry] });
+    let answerFirstLoad!: (entries: KingEventView[]) => void;
+    api.hiddenEntries.mockReturnValueOnce(new Promise((resolve) => (answerFirstLoad = resolve)));
+    const page = (signIn: AdminSignIn) => (
+      <AdminPage api={api} signIn={signIn} onSignIn={vi.fn()} spots={[]} onSpotRenamed={vi.fn()} onSpotsMerged={vi.fn()} now={NOW} />
+    );
+    const { rerender } = renderInEnglish(page(SIGN_IN));
+    rerender(page({ ...SIGN_IN }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show again' }));
+    expect(await screen.findByText('No hidden entries.')).toBeInTheDocument();
+
+    await act(async () => answerFirstLoad([entry]));
+
+    expect(screen.getByText('No hidden entries.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the lists it has when an earlier load fails after a newer one answered', async () => {
+    const api = fakeAdminApi({ hiddenEntries: [event({ id: 'e1', reporterName: 'Kael' })] });
+    let failFirstLoad!: (error: unknown) => void;
+    api.hiddenEntries.mockReturnValueOnce(new Promise((_, reject) => (failFirstLoad = reject)));
+    const onSignIn = vi.fn();
+    const page = (signIn: AdminSignIn) => (
+      <AdminPage api={api} signIn={signIn} onSignIn={onSignIn} spots={[]} onSpotRenamed={vi.fn()} onSpotsMerged={vi.fn()} now={NOW} />
+    );
+    const { rerender } = renderInEnglish(page(SIGN_IN));
+    rerender(page({ ...SIGN_IN }));
+    expect(await screen.findByRole('button', { name: 'Show again' })).toBeInTheDocument();
+
+    await act(async () => failFirstLoad(new ApiError(500)));
+
+    expect(screen.getByRole('button', { name: 'Show again' })).toBeInTheDocument();
+    expect(screen.queryByText('Couldn’t load what’s hidden.')).not.toBeInTheDocument();
   });
 
   it('restores a hidden poster', async () => {
@@ -480,6 +519,53 @@ describe('AdminPage — activity', () => {
     expect(screen.queryByRole('button', { name: 'Show older activity' })).not.toBeInTheDocument();
   });
 
+  it('says so when older activity can’t load', async () => {
+    const api = fakeAdminApi({ activity: { records: [record({ action: 'signIn', id: 'new' })], next: 'new' } });
+    renderPage(api, SIGN_IN);
+    const older = await screen.findByRole('button', { name: 'Show older activity' });
+    api.activity.mockRejectedValueOnce(new TypeError('offline'));
+
+    await userEvent.click(older);
+
+    expect(await screen.findByText('Couldn’t load the activity.')).toBeInTheDocument();
+  });
+
+  // "Show older" asked for the lines after the log's last one; once the log has reloaded, that is no longer its last.
+  const olderAskedThenReloaded = async (older: Promise<ActivityPage>) => {
+    const api = fakeAdminApi({ hiddenEntries: [event({ id: 'e1', reporterName: 'Kael' })] });
+    api.activity.mockResolvedValueOnce({ records: [record({ action: 'signIn', id: 'new' })], next: 'new' });
+    api.activity.mockReturnValueOnce(older);
+    api.activity.mockResolvedValue({
+      records: [record({ action: 'showEntry', id: 'newer', touched: { posterName: 'Kael', entryKind: 'fed' } })],
+      next: 'newer',
+    });
+    renderPage(api, SIGN_IN);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older activity' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show again' }));
+    expect(await screen.findByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+  };
+
+  it('leaves out older activity that was asked for before the log reloaded', async () => {
+    let answerOlder!: (page: ActivityPage) => void;
+    await olderAskedThenReloaded(new Promise((resolve) => (answerOlder = resolve)));
+
+    await act(async () => answerOlder({ records: [record({ action: 'signInFailed', id: 'old' })], next: null }));
+
+    expect(screen.queryByText('Tried a wrong key')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show older activity' })).toBeEnabled();
+  });
+
+  it('keeps the reloaded log when older activity asked for before it fails', async () => {
+    let failOlder!: (error: unknown) => void;
+    await olderAskedThenReloaded(new Promise((_, reject) => (failOlder = reject)));
+
+    await act(async () => failOlder(new TypeError('offline')));
+
+    expect(screen.getByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+    expect(screen.queryByText('Couldn’t load the activity.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show older activity' })).toBeEnabled();
+  });
+
   it('reloads after a change made on this page', async () => {
     const api = fakeAdminApi({ hiddenEntries: [event({ id: 'e1', reporterName: 'Kael' })] });
     renderPage(api, SIGN_IN);
@@ -489,6 +575,55 @@ describe('AdminPage — activity', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show again' }));
 
     expect(await screen.findByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+  });
+
+  it('keeps the log it reloaded when an answer asked before the change arrives after it', async () => {
+    const api = fakeAdminApi({ hiddenEntries: [event({ id: 'e1', reporterName: 'Kael' })] });
+    let answerFirstLoad!: (page: ActivityPage) => void;
+    api.activity.mockReturnValueOnce(new Promise((resolve) => (answerFirstLoad = resolve)));
+    api.activity.mockResolvedValue({ records: [record({ action: 'showEntry', touched: { posterName: 'Kael', entryKind: 'fed' } })], next: null });
+    renderPage(api, SIGN_IN);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show again' }));
+    expect(await screen.findByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+
+    await act(async () => answerFirstLoad({ records: [], next: null }));
+
+    expect(screen.getByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+    expect(screen.queryByText('Nothing yet.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the log it reloaded when the load asked before the change fails after it', async () => {
+    const api = fakeAdminApi({ hiddenEntries: [event({ id: 'e1', reporterName: 'Kael' })] });
+    let failFirstLoad!: (error: unknown) => void;
+    api.activity.mockReturnValueOnce(new Promise((_, reject) => (failFirstLoad = reject)));
+    api.activity.mockResolvedValue({ records: [record({ action: 'showEntry', touched: { posterName: 'Kael', entryKind: 'fed' } })], next: null });
+    renderPage(api, SIGN_IN);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show again' }));
+    expect(await screen.findByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+
+    await act(async () => failFirstLoad(new TypeError('offline')));
+
+    expect(screen.getByText(/Showed a feeding by Kael again/)).toBeInTheDocument();
+    expect(screen.queryByText('Couldn’t load the activity.')).not.toBeInTheDocument();
+  });
+
+  it('does not sign anyone out for a key rejected in an answer that arrives after signing out', async () => {
+    // Otherwise a slow answer for the old key would throw out whoever signed in next.
+    const api = fakeAdminApi();
+    let failLoad!: (error: unknown) => void;
+    api.activity.mockReturnValueOnce(new Promise((_, reject) => (failLoad = reject)));
+    const onSignIn = vi.fn();
+    const page = (signIn: AdminSignIn | null) => (
+      <AdminPage api={api} signIn={signIn} onSignIn={onSignIn} spots={[]} onSpotRenamed={vi.fn()} onSpotsMerged={vi.fn()} now={NOW} />
+    );
+    const { rerender } = renderInEnglish(page(SIGN_IN));
+    await screen.findByText('No hidden entries.');
+    rerender(page(null));
+    expect(screen.getByLabelText('Admin key')).toBeInTheDocument();
+
+    await act(async () => failLoad(new ApiError(401)));
+
+    expect(onSignIn).not.toHaveBeenCalled();
   });
 
   it('says so when it can’t load, and forgets a rejected key', async () => {

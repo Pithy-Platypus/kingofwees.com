@@ -31,7 +31,7 @@ public sealed class AzureMonitorExportTests
     {
         // The event alerts count request rows, so none may be sampled away: not by the exporter's default (5 traces a
         // second), and not by a caller's traceparent.
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = WithAzureMonitor().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
         var traceIds = Enumerable.Range(0, 30).Select(_ => ActivityTraceId.CreateRandom()).ToHashSet();
@@ -55,7 +55,7 @@ public sealed class AzureMonitorExportTests
         // Pages, files and unknown /api paths (scanners) would let anyone spend the daily cap, a row at a time; a 404 on
         // a real route stays (the alerts and the Failures blade count real routes). Photo files are the exception among
         // real routes: fifty a page, each with a blob dependency row, under their own limit — none of it is a row.
-        var spans = new List<Activity>();
+        var spans = new ExportedSpans();
         await using var factory = WithAzureMonitor().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans))));
         var untraced = new[]
@@ -78,7 +78,7 @@ public sealed class AzureMonitorExportTests
         }
 
         Assert.Equal(traced.Count, await ServerSpanCount(spans, [.. traced.Values]));
-        lock (spans) Assert.DoesNotContain(spans, s => untraced.ContainsValue(s.TraceId)); // no request row, no dependency row
+        Assert.DoesNotContain(spans, s => untraced.ContainsValue(s.TraceId)); // no request row, no dependency row
     }
 
     [Fact]
@@ -128,13 +128,13 @@ public sealed class AzureMonitorExportTests
     }
 
     // Each request's activity stops (and is exported) just after its response completes, so wait for the last ones.
-    private static async Task<int> ServerSpanCount(List<Activity> spans, HashSet<ActivityTraceId> traceIds)
+    private static async Task<int> ServerSpanCount(ExportedSpans spans, HashSet<ActivityTraceId> traceIds)
     {
         var count = 0;
         for (var attempt = 0; attempt < 50 && count < traceIds.Count; attempt++)
         {
             await Task.Delay(20, Ct);
-            lock (spans) count = spans.Count(s => s.Kind == ActivityKind.Server && traceIds.Contains(s.TraceId));
+            count = spans.Count(s => s.Kind == ActivityKind.Server && traceIds.Contains(s.TraceId));
         }
         return count;
     }

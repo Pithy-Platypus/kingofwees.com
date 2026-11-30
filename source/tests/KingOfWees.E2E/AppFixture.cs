@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 using KingOfWees.E2E;
 using Microsoft.Playwright;
@@ -48,7 +49,7 @@ public sealed class AppFixture : IAsyncLifetime
         using var cts = new CancellationTokenSource(StartupTimeout);
         var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.KingOfWees_AppHost>(
             ["PersistData=false"], cts.Token);
-        builder.CreateResourceBuilder<ProjectResource>("server")
+        builder.CreateResourceBuilder<DotnetProjectResource>("server")
             .WithEnvironment("King__Map__Center__Latitude", MapLatitude.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .WithEnvironment("King__Map__Center__Longitude", MapLongitude.ToString(System.Globalization.CultureInfo.InvariantCulture))
             // Every flow posts from one address, faster than any neighbor would; the limit itself is covered by RateLimitTests.

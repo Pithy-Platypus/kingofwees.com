@@ -795,3 +795,9 @@
     @apply size-6;
   }
 }
+
+/* Outside the layers on purpose: Leaflet's stylesheet is unlayered, and an unlayered rule beats every @layer.
+   Its credit links differ from the text beside them by color alone (2.55:1); the underline tells them apart. */
+.map-canvas .leaflet-control-attribution a {
+  text-decoration: underline;
+}

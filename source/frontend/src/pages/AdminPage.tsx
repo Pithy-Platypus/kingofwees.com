@@ -713,16 +713,26 @@ function HiddenLists({ api, signIn, onSignIn, spots, onSpotRenamed, onSpotsMerge
   const [changes, setChanges] = useState(0);
 
   // A key the server no longer accepts (rotated) is forgotten, which brings back the key form.
+  // Only the newest load's answer counts: an earlier one, landing late, would undo what was changed here since.
   useEffect(() => {
+    let newest = true;
     Promise.all([api.hiddenEntries(signIn), api.hiddenDevices(signIn), api.listSpots(signIn), api.hiddenPhotos(signIn)]).then(
       ([hiddenEntries, hiddenDevices, allPlaces, hiddenPhotos]) => {
+        if (!newest) return;
         setEntries(hiddenEntries);
         setDevices(hiddenDevices);
         setPlaces(allPlaces);
         setPhotos(hiddenPhotos);
       },
-      (error: unknown) => (isKeyRejected(error) ? onSignIn(null) : setLoadFailed(true)),
+      (error: unknown) => {
+        if (!newest) return;
+        if (isKeyRejected(error)) onSignIn(null);
+        else setLoadFailed(true);
+      },
     );
+    return () => {
+      newest = false;
+    };
   }, [api, signIn, onSignIn]);
 
   const act = async (action: () => Promise<void>, done: () => void) => {
@@ -943,33 +953,50 @@ function Activity({ api, signIn, onSignIn, changes, now }: ActivityProps) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);
   const firstOlder = useRef<HTMLLIElement>(null);
+  // Counts the log's loads, so an answer can tell whether the log has loaded again since it was asked for.
+  const loads = useRef(0);
 
   // A key the server no longer accepts (rotated) is forgotten, which brings back the key form.
   const failedWith = (error: unknown) => (isKeyRejected(error) ? onSignIn(null) : setFailed(true));
 
+  // Only the newest load's answer counts: one asked before a change, landing late, would show the log without it.
   useEffect(() => {
+    loads.current += 1;
+    const load = loads.current;
     api.activity(signIn).then(
       (page) => {
+        if (load !== loads.current) return;
         setRecords(page.records);
         setNext(page.next);
         setFailed(false);
       },
-      (error: unknown) => (isKeyRejected(error) ? onSignIn(null) : setFailed(true)),
+      (error: unknown) => {
+        if (load !== loads.current) return;
+        if (isKeyRejected(error)) onSignIn(null);
+        else setFailed(true);
+      },
     );
+    // Leaving counts as a load too: nothing asked for before it is used after.
+    return () => {
+      loads.current += 1;
+    };
   }, [api, signIn, onSignIn, changes]);
 
   // Keyboard and screen-reader users land on the first line they asked for.
   useEffect(() => firstOlder.current?.focus(), [focusId]);
 
   const showOlder = async (before: string) => {
+    // Older lines follow the log as it was when they were asked for: after a reload they would leave a gap.
+    const load = loads.current;
     setLoadingOlder(true);
     try {
       const page = await api.activity(signIn, before);
+      if (load !== loads.current) return;
       setRecords((shown) => [...(shown ?? []), ...page.records]);
       setNext(page.next);
       setFocusId(page.records[0]?.id ?? null);
     } catch (error) {
-      failedWith(error);
+      if (load === loads.current) failedWith(error);
     } finally {
       setLoadingOlder(false);
     }

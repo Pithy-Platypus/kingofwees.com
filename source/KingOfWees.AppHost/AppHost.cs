@@ -5,7 +5,8 @@ var builder = DistributedApplication.CreateBuilder(args);
 // Tests pass PersistData=false so they never share the dev data volumes.
 var persistData = builder.Configuration.GetValue("PersistData", true);
 
-var mongo = builder.AddMongoDB("mongo");
+// Pinned: Aspire 17 defaults to mongo:9.0, and the dev data volume was written by 8.3.
+var mongo = builder.AddMongoDB("mongo").WithImageTag("8.3");
 if (persistData)
 {
     mongo.WithDataVolume();
@@ -22,7 +23,7 @@ var storage = builder.AddAzureStorage("storage").RunAsEmulator(azurite =>
 });
 var photos = storage.AddBlobContainer("photos");
 
-var server = builder.AddProject<Projects.KingOfWees_Server>("server")
+var server = builder.AddDotnetProject("server", "../KingOfWees.Server/KingOfWees.Server.csproj")
     .WithReference(kingDb)
     .WaitFor(kingDb)
     .WithReference(photos)

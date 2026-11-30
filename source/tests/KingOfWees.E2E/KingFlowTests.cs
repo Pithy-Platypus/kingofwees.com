@@ -533,6 +533,23 @@ public sealed partial class KingFlowTests(AppFixture app)
         Assert.DoesNotContain("The royal calendar", body);
     }
 
+    [Fact]
+    public async Task The_map_s_credit_links_are_told_from_the_text_beside_them_without_color()
+    {
+        // axe judges Leaflet's credit links only while no tile has loaded (after that their background "could not be
+        // determined") and only where the text around them is longer than the links: the pseudo-locale, not English.
+        var page = await app.NewPageAsync();
+        await page.RouteAsync("https://tile.openstreetmap.org/**", _ => new TaskCompletionSource().Task);
+        await page.GotoAsync("/history?locale=en-XA");
+        await Assertions.Expect(page.Locator(".leaflet-control-attribution a")).ToHaveCountAsync(2);
+
+        var result = await page.RunAxe(Wcag22AA);
+
+        Assert.Empty(result.Violations.Select(v => v.Id));
+        // Judged and passed, not skipped: without this the test passes whenever axe can't decide.
+        Assert.Contains(result.Passes, rule => rule.Id == "link-in-text-block");
+    }
+
     private static async Task<JsonElement> PostJson(IPage page, string url, object body)
     {
         var response = await page.APIRequest.PostAsync(url, new() { DataObject = body });
