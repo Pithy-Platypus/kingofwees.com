@@ -7,6 +7,7 @@ namespace KingOfWees.Server.King;
 public sealed record GeoPoint
 {
     public const int Decimals = 3;
+    private const double Scale = 1000; // 10^Decimals
 
     public GeoPoint(double latitude, double longitude)
     {
@@ -21,6 +22,8 @@ public sealed record GeoPoint
     [JsonRequired]
     public double Longitude { get; init => field = Round(value); }
 
-    // Away from zero at midpoints, matching the browser's roundToBlock.
-    private static double Round(double coordinate) => Math.Round(coordinate, Decimals, MidpointRounding.AwayFromZero);
+    // The browser's roundToBlock, operation for operation: scale, round away from zero, divide. Not Math.Round(value, 3):
+    // from .NET 11 it rounds the double's exact value, so 45.5235 (stored a hair under the midpoint) gives 45.523 where
+    // the browser gives 45.524.
+    private static double Round(double coordinate) => Math.Round(coordinate * Scale, MidpointRounding.AwayFromZero) / Scale;
 }

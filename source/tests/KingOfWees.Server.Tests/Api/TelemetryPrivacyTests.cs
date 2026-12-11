@@ -37,7 +37,9 @@ public sealed class TelemetryPrivacyTests
         }, TestContext.Current.CancellationToken);
         var span = await ServerSpan(spans, traceId);
         Assert.Contains(span.TagObjects, t => t.Key == "http.route");
-        Assert.DoesNotContain(span.TagObjects, t => t.Key is "client.address" or "client.port" or "user_agent.original" or "url.query");
+        Assert.DoesNotContain(span.TagObjects, t => t.Key is "client.address" or "client.port" or "user_agent.original" or "url.query"
+            or "network.peer.address" or "network.peer.port");
+        Assert.DoesNotContain(span.TagObjects, t => t.Value?.ToString()?.Contains("203.0.113.7") == true);
     }
 
     [Fact]

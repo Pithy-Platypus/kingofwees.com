@@ -21,7 +21,7 @@ Rounding happens **twice**:
 - **In the browser** (`roundToBlock`, `source/frontend/src/king/location.ts`), so the precise fix never leaves the device — not in transit, not in server request logs, not in telemetry.
 - **On the server** (`GeoPoint`, `source/KingOfWees.Server/King/GeoPoint.cs`), because the API is public: an old app version, a script or `curl` can send any precision. `GeoPoint` rounds whenever a coordinate is set — constructor, `with`, JSON binding, Mongo reads, configuration binding — so nobody has to remember to call anything. Its coordinates are also `[JsonRequired]`: JSON would otherwise read a missing one as `0`, a real place off the coast of Africa.
 
-Both round half away from zero, so they agree exactly. Rounding an already-rounded value changes nothing (tested on both sides).
+Both do the same three operations on the same double — multiply by 1000, round half away from zero, divide by 1000 — so they agree exactly. The server does not use `Math.Round(value, 3)`: from .NET 11 that rounds the double's exact value, and 45.5235 (stored as 45.52349999…) came out 45.523 where the browser gives 45.524 — found by `GeoPointTests` on the move to .NET 11, 2026-12-11; both sides' tests share that row. Rounding an already-rounded value changes nothing (tested on both sides).
 
 ## Rejected alternatives
 

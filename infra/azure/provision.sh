@@ -32,7 +32,6 @@ WORKSPACE_DAILY_GB=0.05 # ~1.5 GB a month at most, inside the 5 GB a month free 
 INSIGHTS="kingofwees-insights"
 ALERTS="kingofwees-alerts"
 BACKUP_ALERT="kingofwees-backup-failed"
-SEEN_ALERT="kingofwees-king-seen-or-fed"
 PHOTO_ALERT="kingofwees-photo-posted"
 ERROR_ALERT="kingofwees-server-errors"
 CAP_ALERT="kingofwees-telemetry-capped"
@@ -215,7 +214,7 @@ az monitor action-group create -g "$GROUP" -n "$ALERTS" --short-name kingofwees 
 if ! az monitor metrics alert show -g "$GROUP" -n "$BACKUP_ALERT" -o none 2>/dev/null; then
   az monitor metrics alert create -g "$GROUP" -n "$BACKUP_ALERT" -o none \
     --scopes "$(az containerapp job show -g "$GROUP" -n "$BACKUP_JOB" --query id -o tsv)" \
-    --condition "total Executions > 0 where state includes Failed" --window-size 1h --evaluation-frequency 15m \
+    --condition "total Executions > 0 where state includes Failed" --window-size 1h --evaluation-frequency 1h \
     --severity 2 --action "$ALERTS" --description "A nightly backup run failed: see the job's execution history and its log in $STORAGE/$BACKUPS."
 fi
 # A run that never happened (a disabled schedule, a stuck job) fails nothing. The Succeeded series reads 0 in hours
@@ -228,33 +227,31 @@ if ! az monitor metrics alert show -g "$GROUP" -n "$BACKUP_MISSING_ALERT" -o non
     --severity 2 --action "$ALERTS" --description "No backup run succeeded in the last day: check the job $BACKUP_JOB's schedule and execution history."
 fi
 
-# Rows can land minutes late (16 seen), so each run takes the rows that arrived since the last one, over an hour of
-# event time. Stateless: a rule that stayed fired would email only once. A PUT: a rerun re-applies the rule.
+# Rows can land minutes late (16 seen), so each hourly run takes the rows that arrived since the last one, over two
+# hours of event time (a window no longer than the hour between runs would drop a row that landed late). Stateless: a rule that stayed fired would email only once. A PUT: a rerun re-applies the rule.
 log_alert() { # name, severity, query (its rows fire the alert), description
   az monitor scheduled-query create -g "$GROUP" -n "$1" -o none --scopes "$WORKSPACE_ID" \
     --condition "count 'Rows' > 0" --condition-query Rows="$3" \
-    --window-size 1h --evaluation-frequency 15m --auto-mitigate false --severity "$2" --action-groups "$ALERTS_ID" --description "$4"
+    --window-size 2h --evaluation-frequency 1h --auto-mitigate false --severity "$2" --action-groups "$ALERTS_ID" --description "$4"
 }
 # Every API request is one unsampled AppRequests row with its real ResultCode.
 request_alert() { # name, severity, filter, description
-  log_alert "$1" "$2" "AppRequests | where ingestion_time() > ago(15m) | where $3" "$4"
+  log_alert "$1" "$2" "AppRequests | where ingestion_time() > ago(1h) | where $3" "$4"
 }
-echo "== Alerts $SEEN_ALERT, $PHOTO_ALERT, $ERROR_ALERT, $CAP_ALERT, $BROWSER_ALERT: email when King is seen or fed, a photo is posted, the site fails, telemetry stops or a page breaks"
+echo "== Alerts $PHOTO_ALERT, $ERROR_ALERT, $CAP_ALERT, $BROWSER_ALERT: email when a photo is posted, the site fails, telemetry stops or a page breaks"
 ALERTS_ID=$(az monitor action-group show -g "$GROUP" -n "$ALERTS" --query id -o tsv)
 WORKSPACE_ID=$(az monitor log-analytics workspace show -g "$GROUP" -n "$WORKSPACE" --query id -o tsv)
-request_alert "$SEEN_ALERT" 4 "Name in ('POST /api/king/sightings', 'POST /api/king/feedings') and ResultCode == '201'" \
-  "King has been seen or fed: https://$DOMAIN/history"
 request_alert "$PHOTO_ALERT" 4 "Name in ('POST /api/king/events/{id}/photo', 'POST /api/king/photos') and ResultCode == '201'" \
   "A photo of King has been posted: https://$DOMAIN/photos"
 # Only 5xx: every 4xx counts as a failed request too (scanners' 404s, visitors leaving a slow page's 499s).
 request_alert "$ERROR_ALERT" 2 "toint(ResultCode) >= 500" \
   "The site answered with a server error: $INSIGHTS → Failures, filtered to 5xx response codes."
-# Past the daily cap nothing arrives until the reset (18:00 UTC), and the three alerts above can't fire: this one says so.
+# Past the daily cap nothing arrives until the reset (18:00 UTC), and the two alerts above can't fire: this one says so.
 # _LogOperation isn't billable and isn't capped.
-log_alert "$CAP_ALERT" 2 "_LogOperation | where ingestion_time() > ago(15m) | where Category =~ 'Ingestion' | where Detail contains 'OverQuota'" \
+log_alert "$CAP_ALERT" 2 "_LogOperation | where ingestion_time() > ago(1h) | where Category =~ 'Ingestion' | where Detail contains 'OverQuota'" \
   "Telemetry hit the workspace's daily cap: nothing arrives, and no other alert can fire, until 18:00 UTC. A flood of requests or a bug loop — $WORKSPACE → Usage, $INSIGHTS → Logs."
 # What a visitor's browser reported through POST /api/client-diagnostics (one warning each, stored nowhere else).
-log_alert "$BROWSER_ALERT" 3 "AppTraces | where ingestion_time() > ago(15m) | where tostring(Properties['CategoryName']) == 'KingOfWees.Server.Diagnostics.ClientDiagnostic'" \
+log_alert "$BROWSER_ALERT" 3 "AppTraces | where ingestion_time() > ago(1h) | where tostring(Properties['CategoryName']) == 'KingOfWees.Server.Diagnostics.ClientDiagnostic'" \
   "A visitor's browser reported a broken page: $INSIGHTS → Logs → AppTraces, category KingOfWees.Server.Diagnostics.ClientDiagnostic."
 
 echo "== Container app $APP"
@@ -335,10 +332,10 @@ APP_ID=$(az containerapp show -g "$GROUP" -n "$APP" --query id -o tsv)
 app_alert() { # name, severity, condition, window, description — created once; change one with `az monitor metrics alert update`
   az monitor metrics alert show -g "$GROUP" -n "$1" -o none 2>/dev/null \
     || az monitor metrics alert create -g "$GROUP" -n "$1" -o none --scopes "$APP_ID" --condition "$3" --window-size "$4" \
-         --evaluation-frequency 15m --severity "$2" --action "$ALERTS" --description "$5"
+         --evaluation-frequency 1h --severity "$2" --action "$ALERTS" --description "$5"
 }
 app_alert "$RESTART_ALERT" 2 "max RestartCount > 0" 1h "The app restarted (a crash, or out of memory): $APP → Revisions and replicas, then $INSIGHTS → Failures around that time."
-app_alert "$MEMORY_ALERT" 2 "avg WorkingSetBytes > 471859200" 15m "The app is using more than 450 MiB of its 512: $APP → Metrics (Memory Working Set Bytes). Quiet days sit at ~250 MiB."
+app_alert "$MEMORY_ALERT" 2 "avg WorkingSetBytes > 471859200" 1h "The app is using more than 450 MiB of its 512: $APP → Metrics (Memory Working Set Bytes). Quiet days sit at ~250 MiB."
 
 echo "== Custom domains $DOMAIN and www.$DOMAIN (free managed certificates)"
 # Both need their records first (A @ → environment IP or CNAME www → app address, plus TXT asuid.<host>), DNS only:

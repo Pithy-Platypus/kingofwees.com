@@ -59,7 +59,7 @@ public sealed class ResponseCompressionTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(encoding is null ? [] : [encoding], response.Content.Headers.ContentEncoding);
-        // A cache must not hand a brotli body to a browser that can't read it (a plain answer carries no Vary: harmless either way).
+        // A cache must not hand a brotli body to a browser that can't read it (from .NET 11 a plain answer carries Vary too: harmless either way).
         if (encoding is not null) Assert.Contains("Accept-Encoding", response.Headers.Vary);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Contains("\"lastSeen\":{", await Decoded(response));

@@ -6,7 +6,7 @@ The King of Wees app: an ASP.NET Core minimal API that also serves a React SPA, 
 
 | Tool | Version used | Notes |
 |---|---|---|
-| .NET SDK | 10.0.4xx | |
+| .NET SDK | 11.0.1xx | |
 | Aspire CLI | 17.0 | `aspire run`; also supplies the dashboard and the orchestrator (`AspireUseCliBundle`) |
 | Bun | 1.4 | Package manager only — Node runs Vite, Vitest and Stryker |
 | Node | 22+ | |

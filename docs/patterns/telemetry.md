@@ -16,7 +16,7 @@ Production telemetry goes from the app straight to Application Insights (`kingof
 - The app gets `APPLICATIONINSIGHTS_CONNECTION_STRING` as a secret (read from the Application Insights resource at run time, never passed on a command line), plus `OTEL_SERVICE_NAME=kingofwees` and `OTEL_RESOURCE_ATTRIBUTES=service.namespace=kingofwees-env`: the agent used to name the service. The role name is now `[kingofwees-env]/kingofwees` (the exporter's format; the agent wrote `kingofwees-env.kingofwees`, so rows before 2026-10-20 13:47 UTC carry that). No alert or query filters on it.
 - The environment's agent is deleted while it's on (left on, every row would arrive twice).
 - The script refuses an image whose commit has no Azure Monitor exporter in `Extensions.cs`: with the agent gone, such an image would run with no telemetry at all and nothing would say so. Deploy first, then provision.
-- Alerts read the real `ResultCode`: `kingofwees-king-seen-or-fed` and `kingofwees-photo-posted` on `'201'`, `kingofwees-server-errors` on `>= 500` (not 4xx: scanners' 404s and visitors' 499s are failed requests too).
+- Alerts read the real `ResultCode`: `kingofwees-photo-posted` on `'201'`, `kingofwees-server-errors` on `>= 500` (not 4xx: scanners' 404s and visitors' 499s are failed requests too).
 
 ## The browser's errors (`/api/client-diagnostics`)
 
