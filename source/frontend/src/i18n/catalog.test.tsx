@@ -20,7 +20,7 @@ import { CENTER, event, fakeApi, NOW, photo, spot } from '../test/fakeApi';
 import { loadCatalog, type Catalog } from './catalogs';
 
 const noop = () => {};
-const files = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']) };
+const files = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']), small: new Blob(['small']) };
 const draftPhoto = (photo: PhotoState | null) => <DraftPhoto photo={photo} onPick={noop} onRemove={noop} />;
 const loggedPhoto = (photo: PhotoState | null, kind: 'fed' | 'seen' = 'seen') => (
   <LoggedPhoto photo={photo} kind={kind} onPick={noop} onRetry={noop} />

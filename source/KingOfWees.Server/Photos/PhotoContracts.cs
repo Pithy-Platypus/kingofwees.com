@@ -13,7 +13,11 @@ namespace KingOfWees.Server.Photos;
 public sealed record AddPhotoForm
 {
     public IFormFile? Photo { get; init; }
+
     public IFormFile? Thumbnail { get; init; }
+
+    // Optional: a page loaded before the small size existed sends none.
+    public IFormFile? Small { get; init; }
 }
 
 // Bound with [AsParameters]: the key from the header, the rest from the form.
@@ -30,6 +34,9 @@ public sealed record SharePhotoForm
 
     [FromForm]
     public IFormFile? Thumbnail { get; init; }
+
+    [FromForm]
+    public IFormFile? Small { get; init; }
 
     public string? CleanReporterName => DisplayText.Clean(ReporterName);
 }
@@ -57,15 +64,18 @@ public static class PhotoFiles
     public static string Full(string id) => $"{id}.jpg";
 
     public static string Thumbnail(string id) => $"{id}-thumb.jpg";
+
+    public static string Small(string id) => $"{id}-small.jpg";
 }
 
 public static class PhotoRules
 {
     public const int MaxPhotoBytes = 1024 * 1024;
     public const int MaxThumbnailBytes = 100 * 1024;
+    public const int MaxSmallBytes = 30 * 1024;
 
-    // Both files plus room for the form's boundaries, headers and fields.
-    public const int MaxRequestBytes = MaxPhotoBytes + MaxThumbnailBytes + 64 * 1024;
+    // The three files plus room for the form's boundaries, headers and fields.
+    public const int MaxRequestBytes = MaxPhotoBytes + MaxThumbnailBytes + MaxSmallBytes + 64 * 1024;
 
     public static async Task<byte[]> ReadAllAsync(IFormFile file, CancellationToken cancellationToken)
     {
@@ -89,6 +99,7 @@ public sealed class AddPhotoFormValidator : AbstractValidator<AddPhotoForm>
     {
         RuleFor(f => f.Photo).ValidJpeg("photo", PhotoRules.MaxPhotoBytes);
         RuleFor(f => f.Thumbnail).ValidJpeg("thumbnail", PhotoRules.MaxThumbnailBytes);
+        When(f => f.Small is not null, () => RuleFor(f => f.Small).ValidJpeg("small", PhotoRules.MaxSmallBytes));
     }
 }
 
@@ -110,5 +121,6 @@ public sealed class SharePhotoFormValidator : AbstractValidator<SharePhotoForm>
         RuleFor(f => f.CleanReporterName).ValidReporterName().OverridePropertyName(nameof(SharePhotoForm.ReporterName));
         RuleFor(f => f.Photo).ValidJpeg("photo", PhotoRules.MaxPhotoBytes);
         RuleFor(f => f.Thumbnail).ValidJpeg("thumbnail", PhotoRules.MaxThumbnailBytes);
+        When(f => f.Small is not null, () => RuleFor(f => f.Small).ValidJpeg("small", PhotoRules.MaxSmallBytes));
     }
 }

@@ -747,7 +747,7 @@ describe('App — undo from Lately, the history page and Photos', () => {
     );
     return api;
   };
-  const RESIZED = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']) };
+  const RESIZED = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']), small: new Blob(['small']) };
   // Logs a sighting, then Done: Home's Lately now lists it, as the server would.
   const logThenHome = async (api: ReturnType<typeof fakeApi>) => {
     await userEvent.click(await screen.findByRole('button', { name: 'I saw King' }));

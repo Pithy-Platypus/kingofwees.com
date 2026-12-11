@@ -9,7 +9,7 @@ import { renderInEnglish } from '../test/render';
 import { PhotosPage } from './PhotosPage';
 
 const KEY = 'device-key';
-const RESIZED: PhotoFiles = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']) };
+const RESIZED: PhotoFiles = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']), small: new Blob(['small']) };
 const day = (d: number) => new Date(`2026-10-0${d}T10:00:00`).toISOString();
 
 const shared = photo({ id: 'p-shared', postedAt: day(8), reporterName: 'Kael' });

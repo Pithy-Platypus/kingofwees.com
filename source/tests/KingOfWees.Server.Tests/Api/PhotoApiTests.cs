@@ -45,11 +45,12 @@ public sealed class PhotoApiTests : IAsyncLifetime
         return content;
     }
 
-    private static MultipartFormDataContent Files(byte[]? photo, byte[]? thumbnail)
+    private static MultipartFormDataContent Files(byte[]? photo, byte[]? thumbnail, byte[]? small = null)
     {
         var form = new MultipartFormDataContent();
         if (photo is not null) form.Add(Jpeg(photo), "photo", "photo.jpg");
         if (thumbnail is not null) form.Add(Jpeg(thumbnail), "thumbnail", "thumbnail.jpg");
+        if (small is not null) form.Add(Jpeg(small), "small", "small.jpg");
         return form;
     }
 
@@ -67,7 +68,7 @@ public sealed class PhotoApiTests : IAsyncLifetime
     private Task<HttpResponseMessage> SharePhoto(
         string? reporterKey = DeviceKey, string? reporterName = "Sarah", byte[]? photo = null, string? formReporterKey = null)
     {
-        var form = Files(photo ?? TestJpeg.Make(withExif: true), TestJpeg.Make(32, withExif: true));
+        var form = Files(photo ?? TestJpeg.Make(withExif: true), TestJpeg.Make(32, withExif: true), TestJpeg.Make(16, withExif: true));
         if (formReporterKey is not null) form.Add(new StringContent(formReporterKey), "reporterKey");
         if (reporterName is not null) form.Add(new StringContent(reporterName), "reporterName");
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/king/photos") { Content = form };
@@ -162,8 +163,32 @@ public sealed class PhotoApiTests : IAsyncLifetime
         Assert.Equal("photo.exists", (await Json(second)).GetProperty("type").GetString());
     }
 
+    [Fact]
+    public async Task The_small_size_is_stored_without_its_metadata_when_the_page_sends_one()
+    {
+        var sightingId = await LoggedSighting();
+
+        var response = await AddPhoto(sightingId, Files(TestJpeg.Make(), TestJpeg.Make(32), TestJpeg.Make(48, withExif: true)));
+
+        var id = (await Json(response)).GetProperty("id").GetString()!;
+        Assert.Equal(TestJpeg.Make(48), await StoredFile(PhotoFiles.Small(id)));
+    }
+
+    [Fact]
+    public async Task A_page_loaded_before_the_small_size_existed_still_posts()
+    {
+        var sightingId = await LoggedSighting();
+
+        var response = await AddPhoto(sightingId, Files(TestJpeg.Make(), TestJpeg.Make(32)));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Null(await StoredFile(PhotoFiles.Small((await Json(response)).GetProperty("id").GetString()!)));
+    }
+
     [Theory]
     [InlineData("photo missing", "photo.required")]
+    [InlineData("small not a jpeg", "small.notJpeg")]
+    [InlineData("small too large", "small.tooLarge")]
     [InlineData("thumbnail missing", "thumbnail.required")]
     [InlineData("photo not a jpeg", "photo.notJpeg")]
     [InlineData("thumbnail not a jpeg", "thumbnail.notJpeg")]
@@ -181,6 +206,8 @@ public sealed class PhotoApiTests : IAsyncLifetime
             "thumbnail not a jpeg" => Files(TestJpeg.Make(), png),
             "photo too large" => Files(TestJpeg.Make(PhotoRules.MaxPhotoBytes + 1), TestJpeg.Make()),
             "thumbnail too large" => Files(TestJpeg.Make(), TestJpeg.Make(PhotoRules.MaxThumbnailBytes + 1)),
+            "small not a jpeg" => Files(TestJpeg.Make(), TestJpeg.Make(), png),
+            "small too large" => Files(TestJpeg.Make(), TestJpeg.Make(), TestJpeg.Make(PhotoRules.MaxSmallBytes + 1)),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
 
@@ -196,7 +223,8 @@ public sealed class PhotoApiTests : IAsyncLifetime
     {
         var sightingId = await LoggedSighting();
 
-        var response = await AddPhoto(sightingId, Files(TestJpeg.Make(PhotoRules.MaxPhotoBytes), TestJpeg.Make(PhotoRules.MaxThumbnailBytes)));
+        var response = await AddPhoto(sightingId,
+            Files(TestJpeg.Make(PhotoRules.MaxPhotoBytes), TestJpeg.Make(PhotoRules.MaxThumbnailBytes), TestJpeg.Make(PhotoRules.MaxSmallBytes)));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
@@ -296,6 +324,7 @@ public sealed class PhotoApiTests : IAsyncLifetime
         Assert.Null(await _factory.Photos.FindAsync(id, Ct));
         Assert.Null(await StoredFile(PhotoFiles.Full(id)));
         Assert.Null(await StoredFile(PhotoFiles.Thumbnail(id)));
+        Assert.Null(await StoredFile(PhotoFiles.Small(id)));
         Assert.Equal(HttpStatusCode.NotFound, (await DeletePhoto(id)).StatusCode);
     }
 

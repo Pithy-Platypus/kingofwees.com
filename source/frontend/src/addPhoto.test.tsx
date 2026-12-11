@@ -11,7 +11,7 @@ import { memoryStorage } from './test/memoryStorage';
 import { renderInEnglish } from './test/render';
 
 const KEY = 'device-key';
-const RESIZED: PhotoFiles = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']) };
+const RESIZED: PhotoFiles = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']), small: new Blob(['small']) };
 const picked = () => new File(['camera bytes'], 'IMG_0001.heic', { type: 'image/heic' });
 
 const renderApp = (api = fakeApi(), resize: PhotoResizer = vi.fn(async () => RESIZED)) => {

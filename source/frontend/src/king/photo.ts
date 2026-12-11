@@ -1,15 +1,18 @@
-/** A picked photo made ready to send: both JPEGs, re-encoded by the browser (which drops EXIF, GPS included). */
-export type PhotoFiles = { photo: Blob; thumbnail: Blob };
+/** A picked photo made ready to send: three JPEGs, re-encoded by the browser (which drops EXIF, GPS included). */
+export type PhotoFiles = { photo: Blob; thumbnail: Blob; small: Blob };
 
 /** Turns a picked file into the two JPEGs the server takes; rejects when the browser can't read or shrink it. */
 export type PhotoResizer = (file: File) => Promise<PhotoFiles>;
 
-/** The server's limits (PhotoRules.MaxPhotoBytes, MaxThumbnailBytes). */
+/** The server's limits (PhotoRules.MaxPhotoBytes, MaxThumbnailBytes, MaxSmallBytes). */
 export const MAX_PHOTO_BYTES = 1024 * 1024;
 export const MAX_THUMBNAIL_BYTES = 100 * 1024;
+export const MAX_SMALL_BYTES = 30 * 1024;
 
 const PHOTO_EDGE = 1600;
 const THUMBNAIL_EDGE = 400;
+// For the 48-pixel pictures beside entries: a 4:3 photo's shorter side is 144, enough for a 3× screen.
+const SMALL_EDGE = 192;
 const QUALITIES = [0.85, 0.7, 0.55, 0.4];
 
 /** Scales down (never up) so the longer side is at most `longest` pixels. */
@@ -45,7 +48,11 @@ export const resizePhoto: PhotoResizer = async (file) => {
     const image = new Image();
     image.src = url;
     await image.decode();
-    return { photo: await shrink(image, PHOTO_EDGE, MAX_PHOTO_BYTES), thumbnail: await shrink(image, THUMBNAIL_EDGE, MAX_THUMBNAIL_BYTES) };
+    return {
+      photo: await shrink(image, PHOTO_EDGE, MAX_PHOTO_BYTES),
+      thumbnail: await shrink(image, THUMBNAIL_EDGE, MAX_THUMBNAIL_BYTES),
+      small: await shrink(image, SMALL_EDGE, MAX_SMALL_BYTES),
+    };
   } finally {
     URL.revokeObjectURL(url);
   }

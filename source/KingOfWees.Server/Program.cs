@@ -28,7 +28,10 @@ if (builder.Configuration.GetConnectionString("king") is { } kingConnection
     throw new InvalidOperationException(
         "ConnectionStrings:king must name the database: put /king before the '?' (mongodb+srv://host/king?tls=true…).");
 }
-builder.AddMongoDBClient("king");
+// Three connections stay open: the readiness probe keeps one busy, and without a minimum the others are dropped after
+// ten idle minutes — the next page's second read then opened one on the request path (317–482 ms instead of 16–58).
+// Why → docs/patterns/hosting.md.
+builder.AddMongoDBClient("king", configureClientSettings: settings => settings.MinConnectionPoolSize = 3);
 // The Blob client reads its connection string only on first use, so a missing one would show only at the first upload.
 if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("photos")))
 {
@@ -65,7 +68,7 @@ builder.Services.AddSingleton<IPhotoBlobStore, AzurePhotoBlobStore>();
 builder.Services.AddHostedService<PhotoStorageWarmUp>();
 builder.Services.AddSingleton<IPhotoStore, MongoPhotoStore>();
 builder.Services.AddSingleton<PhotoVisibility>();
-
+builder.Services.AddSingleton<PhotoFileTags>();
 var app = builder.Build();
 
 // Behind Container Apps' ingress the connection is the proxy's; the visitor is the rightmost X-Forwarded-For

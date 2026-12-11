@@ -85,6 +85,58 @@ public sealed class PhotoReadApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_the_browser_already_has_is_not_asked_of_storage_again()
+    {
+        // Each ask of storage is 40–100 ms; the files never change, so the tag the first ask brought answers the next.
+        var photo = await Stored();
+        var first = await _client.GetAsync($"/api/king/photos/{photo.Id}/thumb", Ct);
+        var asked = _factory.PhotoFiles.Opens;
+
+        var again = await _client.SendAsync(Revalidation(photo.Id, first.Headers.ETag!), Ct);
+
+        Assert.Equal(HttpStatusCode.NotModified, again.StatusCode);
+        Assert.Equal(asked, _factory.PhotoFiles.Opens);
+    }
+
+    [Fact]
+    public async Task A_photo_s_small_size_is_served_like_its_other_files()
+    {
+        var photo = await Stored();
+        await _factory.PhotoFiles.PutAsync(PhotoFiles.Small(photo.Id), new MemoryStream(TestJpeg.Make(20)), Ct);
+
+        var response = await _client.GetAsync($"/api/king/photos/{photo.Id}/small", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(TestJpeg.Make(20), await response.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.Equal(TimeSpan.FromHours(1), response.Headers.CacheControl?.MaxAge);
+    }
+
+    [Fact]
+    public async Task A_photo_from_before_the_small_size_gets_its_thumbnail_and_storage_is_asked_for_the_small_one_once()
+    {
+        var photo = await Stored();
+
+        var first = await _client.GetAsync($"/api/king/photos/{photo.Id}/small", Ct);
+        var asked = _factory.PhotoFiles.Opens;
+        var second = await _client.GetAsync($"/api/king/photos/{photo.Id}/small", Ct);
+
+        Assert.Equal(TestJpeg.Make(50), await first.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(TestJpeg.Make(50), await second.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(asked + 1, _factory.PhotoFiles.Opens);
+    }
+
+    [Fact]
+    public async Task A_hidden_photo_s_small_size_is_a_404()
+    {
+        var photo = await Stored();
+        await _factory.Photos.HideAsync(photo.Id, Hiding, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, await Status(photo.Id, "small"));
+    }
+
+    [Fact]
     public async Task A_tag_the_file_doesn_t_have_gets_the_bytes()
     {
         var photo = await Stored();

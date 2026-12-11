@@ -12,31 +12,57 @@ public static class PhotoEndpoints
     {
         king.MapGet("/photos", ListPhotos);
         king.MapGet("/photos/{id}", GetPhoto);
-        king.MapGet("/photos/{id}/full", (string id, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files, HttpContext context, CancellationToken ct) =>
-            ServeAsync(id, PhotoFiles.Full(id), hidden, photos, visibility, files, context, ct)).RequireRateLimiting(KingPolicies.PhotoFiles);
-        king.MapGet("/photos/{id}/thumb", (string id, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files, HttpContext context, CancellationToken ct) =>
-            ServeAsync(id, PhotoFiles.Thumbnail(id), hidden, photos, visibility, files, context, ct)).RequireRateLimiting(KingPolicies.PhotoFiles);
+        king.MapGet("/photos/{id}/full", (string id, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files, PhotoFileTags tags, HttpContext context, CancellationToken ct) =>
+            ServeAsync(id, PhotoFiles.Full(id), null, hidden, photos, visibility, files, tags, context, ct)).RequireRateLimiting(KingPolicies.PhotoFiles);
+        king.MapGet("/photos/{id}/thumb", (string id, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files, PhotoFileTags tags, HttpContext context, CancellationToken ct) =>
+            ServeAsync(id, PhotoFiles.Thumbnail(id), null, hidden, photos, visibility, files, tags, context, ct)).RequireRateLimiting(KingPolicies.PhotoFiles);
+        // For the 48-pixel pictures beside entries (about 10 kB against a thumbnail's 55). A photo posted before this size
+        // existed, or from a page loaded before it did, has none: its thumbnail answers.
+        king.MapGet("/photos/{id}/small", (string id, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files, PhotoFileTags tags, HttpContext context, CancellationToken ct) =>
+            ServeAsync(id, PhotoFiles.Small(id), PhotoFiles.Thumbnail(id), hidden, photos, visibility, files, tags, context, ct)).RequireRateLimiting(KingPolicies.PhotoFiles);
     }
 
     // Only while visible — asked of the store once a minute per photo (PhotoVisibility), not fifty times a page.
     // Private and an hour at most, so a photo an admin hides leaves everyone's view soon after (a shared cache, should a
-    // proxy ever sit in front, keeps nothing). After the hour the browser asks again with the file's tag, and the result
-    // answers 304 without the bytes — the visibility check still comes first.
-    private static async Task<Results<FileStreamHttpResult, NotFound>> ServeAsync(
-        string id, string fileName, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IPhotoBlobStore files,
-        HttpContext context, CancellationToken cancellationToken)
+    // proxy ever sit in front, keeps nothing). After the hour the browser asks again with the file's tag and gets a 304
+    // without the bytes — from the tag remembered at the file's last serving (PhotoFileTags), so storage isn't asked,
+    // or else from the file's own tag. The visibility check still comes first.
+    private static async Task<Results<FileStreamHttpResult, NotFound, StatusCodeHttpResult>> ServeAsync(
+        string id, string fileName, string? fallbackName, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility,
+        IPhotoBlobStore files, PhotoFileTags tags, HttpContext context, CancellationToken cancellationToken)
     {
         if (!visibility.IsRemembered(id))
         {
             if (await photos.FindVisibleAsync(hidden, id, cancellationToken) is null) return TypedResults.NotFound();
             visibility.Remember(id);
         }
-        if (await files.OpenAsync(fileName, cancellationToken) is not { } file) return TypedResults.NotFound();
 
-        context.Response.Headers.CacheControl = "private, max-age=3600";
+        const string cacheControl = "private, max-age=3600";
+        var served = tags.Find(fileName);
+        if (served is not null)
+        {
+            var tag = new EntityTagHeaderValue(served.ETag);
+            if (context.Request.GetTypedHeaders().IfNoneMatch.Any(asked => asked.Compare(tag, useStrongComparison: false)))
+            {
+                context.Response.Headers.CacheControl = cacheControl;
+                context.Response.GetTypedHeaders().ETag = tag;
+                return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+            }
+        }
+
+        var storedName = served?.StoredName ?? fileName;
+        var file = await files.OpenAsync(storedName, cancellationToken);
+        if (file is null && served is null && fallbackName is not null)
+        {
+            storedName = fallbackName;
+            file = await files.OpenAsync(storedName, cancellationToken);
+        }
+        if (file is null) return TypedResults.NotFound();
+
+        tags.Remember(fileName, storedName, file.ETag);
+        context.Response.Headers.CacheControl = cacheControl;
         return TypedResults.Stream(file.Content, "image/jpeg", lastModified: file.LastModified, entityTag: new EntityTagHeaderValue(file.ETag));
     }
-
     // The page's photos are remembered visible for the fifty thumbnails that follow (PhotoVisibility).
     private static async Task<Ok<PhotosPage>> ListPhotos(
         [AsParameters] PhotosQuery query, HiddenSets hidden, IPhotoStore photos, PhotoVisibility visibility, IKingEventStore events,
@@ -115,7 +141,7 @@ public static class PhotoEndpoints
 
         var now = clock.GetUtcNow();
         var photo = new Photo(Guid.CreateVersion7(now).ToString(), id, now, reporterKey, kingEvent.ReporterName);
-        await StoreAsync(photo, form.Photo!, form.Thumbnail!, photos, files, cancellationToken);
+        await StoreAsync(photo, form.Photo!, form.Thumbnail!, form.Small, photos, files, cancellationToken);
         metrics.PhotoPosted(kingEvent.Kind == KingEventKind.Seen ? "sighting" : "feeding");
         var view = await viewer.ViewsAsync([kingEvent], cancellationToken);
         return TypedResults.Created((string?)null, new PhotoView(photo.Id, photo.PostedAt, photo.ReporterName, view(kingEvent)));
@@ -128,7 +154,7 @@ public static class PhotoEndpoints
     {
         var now = clock.GetUtcNow();
         var photo = new Photo(Guid.CreateVersion7(now).ToString(), null, now, form.ReporterKey!, form.CleanReporterName);
-        await StoreAsync(photo, form.Photo!, form.Thumbnail!, photos, files, cancellationToken);
+        await StoreAsync(photo, form.Photo!, form.Thumbnail!, form.Small, photos, files, cancellationToken);
         metrics.PhotoPosted("shared");
         return TypedResults.Created((string?)null, new PhotoView(photo.Id, photo.PostedAt, photo.ReporterName, Event: null));
     }
@@ -149,12 +175,14 @@ public static class PhotoEndpoints
     }
 
     // Files first, record last: a record never points at files that aren't there. Only what Strip returns is stored
-    // (the validator has already checked that both files are whole JPEGs).
+    // (the validator has already checked that each file is a whole JPEG). The small size is there only when the page sent one.
     private static async Task StoreAsync(
-        Photo photo, IFormFile full, IFormFile thumbnail, IPhotoStore photos, IPhotoBlobStore files, CancellationToken cancellationToken)
+        Photo photo, IFormFile full, IFormFile thumbnail, IFormFile? small, IPhotoStore photos, IPhotoBlobStore files,
+        CancellationToken cancellationToken)
     {
-        foreach (var (name, file) in new[] { (PhotoFiles.Full(photo.Id), full), (PhotoFiles.Thumbnail(photo.Id), thumbnail) })
+        foreach (var (name, file) in new[] { (PhotoFiles.Full(photo.Id), full), (PhotoFiles.Thumbnail(photo.Id), thumbnail), (PhotoFiles.Small(photo.Id), small) })
         {
+            if (file is null) continue;
             var stripped = JpegMetadata.Strip(await PhotoRules.ReadAllAsync(file, cancellationToken))!;
             await files.PutAsync(name, new MemoryStream(stripped), cancellationToken);
         }
@@ -167,5 +195,6 @@ public static class PhotoEndpoints
         await photos.DeleteAsync(photo.Id, cancellationToken);
         await files.DeleteAsync(PhotoFiles.Full(photo.Id), cancellationToken);
         await files.DeleteAsync(PhotoFiles.Thumbnail(photo.Id), cancellationToken);
+        await files.DeleteAsync(PhotoFiles.Small(photo.Id), cancellationToken);
     }
 }

@@ -26,6 +26,12 @@ One Azure Container Apps (ACA) app, **one replica, always warm**, at the smalles
 | Azure Front Door | $35+ a month. |
 | Let's Encrypt in Kestrel | Renewals become ours; LettuceEncrypt is archived. |
 
+## Database connections
+
+The Mongo client keeps **three connections open** (`MinConnectionPoolSize = 3`, `Program.cs`; 2026-12-11). The driver's default minimum is 0 and it drops a connection idle for ten minutes; the readiness probe's ping every 10 seconds keeps exactly one in use. Home asks for the status and the spots at once, so on a quiet site the second read opened a new connection — TLS, hello and SCRAM — on the visitor's request. Measured over 30 days of `AppDependencies` (2026-12-11): 175 of 778 page-data requests carried a `saslStart`; `GET /api/king/spots` 113 of 240, at p50 482 ms against 16 ms without, status 36 of 325 at 317 against 58 ms.
+
+Benchmarked against a local `mongo:8.3` with driver 3.12.0 (a ping a second, then three reads at once after the idle time had passed): minimum 0 opened 2 new connections on the request path every round; minimum 3 opened none — once the driver's background upkeep had run, about a minute; 8 seconds after the connections expired it still opened 2. So a visit inside that minute can still pay. Not verified: that production's drops are the driver's idle time and not DocumentDB closing connections itself, and the free tier's connection limit (the app holds 3 plus the driver's monitoring connection). The check after a deploy: `saslStart` rows in `AppDependencies`, outside deploys, should all but stop.
+
 ## Telemetry
 
 The app sends its traces, logs and own counters to Application Insights with the Azure Monitor exporter, stored in a Log Analytics workspace: the first 5 GB a month per billing account are free, and a 0.05 GB-a-day cap keeps the worst case to about $4 a month. Memory, CPU and restarts come from ACA's free platform metrics. At first the environment's managed OpenTelemetry agent did the sending (no code change, no compute charge), but it left every request's `ResultCode` 0 and `Success` true — `telemetry.md`.

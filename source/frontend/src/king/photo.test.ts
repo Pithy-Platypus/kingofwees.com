@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { encodeUnder, fitWithin, MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES } from './photo';
+import { encodeUnder, fitWithin, MAX_PHOTO_BYTES, MAX_SMALL_BYTES, MAX_THUMBNAIL_BYTES } from './photo';
 
 describe('fitWithin', () => {
   it.each([
@@ -49,8 +49,9 @@ describe('encodeUnder', () => {
     await expect(encodeUnder(async () => null, 1000)).rejects.toThrow();
   });
 
-  it('matches the server’s limits: 1 MiB for the photo, 100 KiB for the thumbnail', () => {
+  it('matches the server’s limits: 1 MiB for the photo, 100 KiB for the thumbnail, 30 KiB for the small size', () => {
     expect(MAX_PHOTO_BYTES).toBe(1024 * 1024);
     expect(MAX_THUMBNAIL_BYTES).toBe(100 * 1024);
+    expect(MAX_SMALL_BYTES).toBe(30 * 1024);
   });
 });

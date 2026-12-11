@@ -15,7 +15,7 @@ public sealed class NoiseFilter : BaseProcessor<Activity>
 
     private const string PhotoFilesPrefix = "/api/king/photos/";
 
-    // /api/king/photos/{id}/thumb or /full, as routing would match it (any case, an optional trailing slash).
+    // /api/king/photos/{id}/thumb, /small or /full, as routing would match it (any case, an optional trailing slash).
     public static bool IsPhotoFile(PathString path)
     {
         var value = path.Value.AsSpan();
@@ -24,7 +24,8 @@ public sealed class NoiseFilter : BaseProcessor<Activity>
         var slash = rest.IndexOf('/');
         if (slash <= 0) return false;
         var file = rest[(slash + 1)..];
-        return file.Equals("thumb", StringComparison.OrdinalIgnoreCase) || file.Equals("full", StringComparison.OrdinalIgnoreCase);
+        return file.Equals("thumb", StringComparison.OrdinalIgnoreCase) || file.Equals("small", StringComparison.OrdinalIgnoreCase)
+            || file.Equals("full", StringComparison.OrdinalIgnoreCase);
     }
 
     public override void OnEnd(Activity activity)

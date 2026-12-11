@@ -23,7 +23,7 @@ type Props = { event: KingEventView; spots: SpotView[]; time: string; ref?: Ref<
 function PhotoThumbnail({ id, description }: { id: string; description: string }) {
   return (
     <a href={photoUrl(id, 'full')} className="activity-photo">
-      <img src={photoUrl(id, 'thumb')} alt={description} title={description} loading="lazy" className="activity-photo-image" />
+      <img src={photoUrl(id, 'small')} alt={description} title={description} loading="lazy" className="activity-photo-image" />
     </a>
   );
 }

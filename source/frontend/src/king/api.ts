@@ -78,15 +78,16 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const postJson = <T>(url: string, body: unknown) =>
   request<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-const photoForm = ({ photo, thumbnail }: PhotoFiles) => {
+const photoForm = ({ photo, thumbnail, small }: PhotoFiles) => {
   const form = new FormData();
   form.append('photo', photo, 'photo.jpg');
   form.append('thumbnail', thumbnail, 'thumbnail.jpg');
+  form.append('small', small, 'small.jpg');
   return form;
 };
 
-/** Where a photo's files are served (only while visitors may see it). */
-export const photoUrl = (id: string, size: 'full' | 'thumb') => `/api/king/photos/${encodeURIComponent(id)}/${size}`;
+/** Where a photo's files are served (only while visitors may see it). `small` is for the 48-pixel pictures beside entries. */
+export const photoUrl = (id: string, size: 'full' | 'thumb' | 'small') => `/api/king/photos/${encodeURIComponent(id)}/${size}`;
 
 export const kingApi = {
   getStatus: () => request<KingStatus>('/api/king/status', undefined),

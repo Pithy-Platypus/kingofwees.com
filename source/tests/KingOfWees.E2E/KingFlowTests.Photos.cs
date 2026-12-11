@@ -104,9 +104,10 @@ public sealed partial class KingFlowTests
         await AssertNoAxeViolations(page);
 
         var photoId = (await Status(page)).GetProperty("lastSeen").GetProperty("photoId").GetString();
-        int[] full = [1600, 1200], thumbnail = [400, 300];
+        int[] full = [1600, 1200], thumbnail = [400, 300], small = [192, 144];
         Assert.Equal(full, await PixelSize(page, $"/api/king/photos/{photoId}/full"));
         Assert.Equal(thumbnail, await PixelSize(page, $"/api/king/photos/{photoId}/thumb"));
+        Assert.Equal(small, await PixelSize(page, $"/api/king/photos/{photoId}/small"));
 
         // Home: the sighting's line in Lately carries the photo, which opens the full size.
         await Button(page, "Done").ClickAsync();
@@ -156,9 +157,10 @@ public sealed partial class KingFlowTests
 
         // The server strips EXIF, so the turn must already be in the pixels: 3024×4032 as seen, shrunk to 1200×1600.
         var photoId = (await Status(page)).GetProperty("lastSeen").GetProperty("photoId").GetString();
-        int[] full = [1200, 1600], thumbnail = [300, 400];
+        int[] full = [1200, 1600], thumbnail = [300, 400], small = [144, 192];
         Assert.Equal(full, await PixelSize(page, $"/api/king/photos/{photoId}/full"));
         Assert.Equal(thumbnail, await PixelSize(page, $"/api/king/photos/{photoId}/thumb"));
+        Assert.Equal(small, await PixelSize(page, $"/api/king/photos/{photoId}/small"));
     }
 
     [Fact]

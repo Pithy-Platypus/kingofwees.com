@@ -62,6 +62,7 @@ public sealed class NoiseFilterTests : IDisposable
     [Theory]
     [InlineData("/api/king/photos/0199c1a2-7b3e-7c4d-8e5f-a6b7c8d9e0f1/thumb", true)]
     [InlineData("/api/king/photos/0199c1a2-7b3e-7c4d-8e5f-a6b7c8d9e0f1/full", true)]
+    [InlineData("/api/king/photos/0199c1a2-7b3e-7c4d-8e5f-a6b7c8d9e0f1/small", true)]
     [InlineData("/API/King/Photos/0199c1a2-7b3e-7c4d-8e5f-a6b7c8d9e0f1/Full/", true)] // routing ignores case and a trailing slash
     [InlineData("/api/king/photos/0199c1a2-7b3e-7c4d-8e5f-a6b7c8d9e0f1", false)] // the photo's record, one a page
     [InlineData("/api/king/photos", false)]

@@ -247,13 +247,14 @@ describe('HomeScreen', () => {
 describe('HomeScreen — photos', () => {
   const sighting = event({ id: 's', kind: 'seen', occurredAt: new Date('2026-10-08T11:30:00').toISOString(), reporterName: 'Sarah', photoId: 'p1' });
 
-  it('shows a line’s photo as a thumbnail that opens the full size, described like the line', () => {
+  it('shows a line’s photo at its small size, opening the full size, described like the line', () => {
     renderInEnglish(<HomeScreen status={{ ...emptyStatus, recent: [sighting] }} now={NOW} onFed={noop} onSeen={noop} />);
 
     const item = within(screen.getByRole('list', { name: 'Lately' })).getByRole('listitem');
     const link = within(item).getByRole('link', { name: 'Photo from a sighting by Sarah, Oct 8, 2026, 11:30 AM' });
     expect(link).toHaveAttribute('href', '/api/king/photos/p1/full');
-    expect(within(link).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/thumb');
+    // 48 pixels on screen: the small file (about 10 kB), not the 400-pixel thumbnail (about 55).
+    expect(within(link).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/small');
     // Alt text is never shown on hover; the title is, on devices that hover.
     expect(within(link).getByRole('img')).toHaveAttribute('title', 'Photo from a sighting by Sarah, Oct 8, 2026, 11:30 AM');
   });

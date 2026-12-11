@@ -146,13 +146,14 @@ describe('kingApi', () => {
     });
   });
 
-  it('adds a photo to an entry as a form with both JPEGs, the reporter key header and an encoded id', async () => {
+  it('adds a photo to an entry as a form with the three JPEGs, the reporter key header and an encoded id', async () => {
     const added = { id: 'p1', postedAt: '2026-10-08T12:00:00Z', reporterName: null, event: null };
     respond(201, added);
     const photo = new Blob(['full'], { type: 'image/jpeg' });
     const thumbnail = new Blob(['thumb'], { type: 'image/jpeg' });
+    const small = new Blob(['small'], { type: 'image/jpeg' });
 
-    await expect(kingApi.addPhoto('a/b', 'k', { photo, thumbnail })).resolves.toEqual(added);
+    await expect(kingApi.addPhoto('a/b', 'k', { photo, thumbnail, small })).resolves.toEqual(added);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/king/events/a%2Fb/photo');
@@ -161,13 +162,14 @@ describe('kingApi', () => {
     const form = init.body as FormData;
     expect(await (form.get('photo') as File).text()).toBe('full');
     expect(await (form.get('thumbnail') as File).text()).toBe('thumb');
+    expect(await (form.get('small') as File).text()).toBe('small');
     expect((form.get('photo') as File).name).toMatch(/\.jpg$/);
   });
 
   it('shares a photo as a form with the name when there is one and both JPEGs, the reporter key in a header', async () => {
     respond(201, { id: 'p1', postedAt: '2026-10-08T12:00:00Z', reporterName: 'Kael', event: null });
     respond(201, { id: 'p2', postedAt: '2026-10-08T12:00:00Z', reporterName: null, event: null });
-    const files = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']) };
+    const files = { photo: new Blob(['full']), thumbnail: new Blob(['thumb']), small: new Blob(['small']) };
 
     await kingApi.sharePhoto({ reporterKey: 'k', reporterName: 'Kael' }, files);
     await kingApi.sharePhoto({ reporterKey: 'k' }, files);
@@ -182,6 +184,7 @@ describe('kingApi', () => {
     expect(named.get('reporterName')).toBe('Kael');
     expect(await (named.get('photo') as File).text()).toBe('full');
     expect(await (named.get('thumbnail') as File).text()).toBe('thumb');
+    expect(await (named.get('small') as File).text()).toBe('small');
     expect((fetchMock.mock.calls[1]![1] as RequestInit).body).toSatisfy((form: FormData) => !form.has('reporterName'));
   });
 
@@ -207,6 +210,7 @@ describe('kingApi', () => {
   it('builds the address of a photo’s files with an encoded id', () => {
     expect(photoUrl('a/b', 'thumb')).toBe('/api/king/photos/a%2Fb/thumb');
     expect(photoUrl('p1', 'full')).toBe('/api/king/photos/p1/full');
+    expect(photoUrl('p1', 'small')).toBe('/api/king/photos/p1/small');
   });
 
   it('renames an entry with the reporter key header and an encoded id; no name is sent as null', async () => {

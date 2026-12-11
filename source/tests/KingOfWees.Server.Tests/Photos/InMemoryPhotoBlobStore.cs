@@ -10,6 +10,11 @@ public sealed class InMemoryPhotoBlobStore : IPhotoBlobStore
 
     public int WarmUps => _warmUps;
 
+    private int _opens;
+
+    /// <summary>How many times a file was asked for, found or not: each is a round trip to storage in production.</summary>
+    public int Opens => _opens;
+
     public Task WarmUpAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _warmUps);
@@ -25,10 +30,13 @@ public sealed class InMemoryPhotoBlobStore : IPhotoBlobStore
         _files[name] = new Stored(copy.ToArray(), $"\"{Guid.NewGuid():N}\"", now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond)));
     }
 
-    public Task<PhotoFile?> OpenAsync(string name, CancellationToken cancellationToken) =>
-        Task.FromResult(_files.TryGetValue(name, out var file)
+    public Task<PhotoFile?> OpenAsync(string name, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _opens);
+        return Task.FromResult(_files.TryGetValue(name, out var file)
             ? new PhotoFile(new MemoryStream(file.Bytes, writable: false), file.ETag, file.LastModified)
             : null);
+    }
 
     public Task<bool> DeleteAsync(string name, CancellationToken cancellationToken) =>
         Task.FromResult(_files.TryRemove(name, out _));
