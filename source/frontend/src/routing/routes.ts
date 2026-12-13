@@ -38,6 +38,10 @@ export function usePhotoId(): string | null {
   return id;
 }
 
+/** A plain tap or click; a modified one (a new tab, a download) is left to the browser and the link's own address. */
+export const isPlainClick = (click: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) =>
+  click.button === 0 && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey;
+
 export function navigate(route: Route) {
   window.history.pushState(null, '', paths[route]);
   // A new page starts at its top; otherwise it opens wherever the last one was scrolled to (e.g. the footer).

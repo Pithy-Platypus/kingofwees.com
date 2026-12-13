@@ -10,7 +10,7 @@ import { ownMessages } from '../king/ownMessages';
 import { UndoOwnPost } from '../king/UndoOwnPost';
 import { useLoad } from '../king/useLoad';
 import { Link } from '../routing/Link';
-import { pathOf, photoPath, usePhotoId } from '../routing/routes';
+import { isPlainClick, pathOf, photoPath, usePhotoId } from '../routing/routes';
 import { adminMessages } from './adminMessages';
 import { HidePhotoForm } from './HidePhotoForm';
 import { LoadState } from './LoadState';
@@ -159,7 +159,8 @@ export function PhotosPage({
   const [removedCount, setRemovedCount] = useState(0);
   // The viewer follows the address: /photos/{id} shows that photo over the grid (PhotoViewer).
   const photoId = usePhotoId();
-  // A photo the address names but the loaded pages don't hold, fetched alone; photo null = it isn't there (hidden, removed).
+  // A photo the address names but the loaded pages don't hold, fetched alone; photo null = it isn't there (hidden, removed),
+  // which is also what the viewer says of a loaded photo whose file no longer comes.
   const [alone, setAlone] = useState<{ id: string; photo: PhotoView | null } | null>(null);
   // Opened from the grid (one history entry pushed, so Back closes it), or by the address itself.
   const pushedViewer = useRef(false);
@@ -349,7 +350,7 @@ export function PhotosPage({
                     className="photo-grid-link"
                     onClick={(e) => {
                       // A plain tap opens the viewer; a modified click (a new tab) keeps the link to the file.
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                      if (!isPlainClick(e)) return;
                       e.preventDefault();
                       openViewer(p.id);
                     }}
@@ -396,6 +397,7 @@ export function PhotosPage({
           if (next !== null) void showOlder(next).then((first) => first && moveViewer(first));
         }}
         onClose={closeViewer}
+        onGone={() => setAlone({ id: photoId, photo: null })}
       />
     );
   } else if (photoId && alone?.id === photoId && alone.photo) {
@@ -409,6 +411,7 @@ export function PhotosPage({
         onIndex={() => undefined}
         onLoadOlder={() => undefined}
         onClose={closeViewer}
+        onGone={() => setAlone({ id: photoId, photo: null })}
       />
     );
   }

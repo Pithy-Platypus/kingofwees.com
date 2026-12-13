@@ -21,9 +21,11 @@ type Props = {
   onIndex: (index: number) => void;
   onLoadOlder: () => void;
   onClose: () => void;
+  /** The photo's file didn't load: hidden or removed since the page's list was loaded. */
+  onGone: () => void;
 };
 
-export function PhotoViewer({ photos, index, spots, hasOlder, loadingOlder, onIndex, onLoadOlder, onClose }: Props) {
+export function PhotoViewer({ photos, index, spots, hasOlder, loadingOlder, onIndex, onLoadOlder, onClose, onGone }: Props) {
   const intl = useIntl();
   const dialog = useRef<HTMLDialogElement>(null);
   const pressed = useRef<{ x: number; y: number } | null>(null);
@@ -91,7 +93,7 @@ export function PhotoViewer({ photos, index, spots, hasOlder, loadingOlder, onIn
           }
         }}
       >
-        <img src={photoUrl(photo.id, 'full')} alt={description} className="photo-viewer-image" />
+        <img src={photoUrl(photo.id, 'full')} alt={description} className="photo-viewer-image" onError={onGone} />
       </div>
       <div className="photo-viewer-bar">
         <p className="photo-viewer-caption">{description}</p>

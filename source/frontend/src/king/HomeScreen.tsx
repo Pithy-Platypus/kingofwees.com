@@ -11,6 +11,7 @@ import type { OwnUndo } from './ownPosts';
 import { kingAge, kingMood } from './time';
 import { ownMessages } from './ownMessages';
 import { UndoOwnPost } from './UndoOwnPost';
+import { useEntryPhotoViewer } from '../pages/useEntryPhotoViewer';
 
 // Placeholder types are declared so a missing or misspelled {value} fails the type-check.
 type Values = {
@@ -121,6 +122,9 @@ export function HomeScreen({
   useEffect(() => {
     if (undoneCount > 0) undoneNotice.current?.focus();
   }, [undoneCount]);
+  // A photo in Lately opens in the viewer, over Home, among Lately's own photos.
+  const latelyHeading = useRef<HTMLHeadingElement>(null);
+  const photos = useEntryPhotoViewer({ events: status.recent, spots, heading: latelyHeading });
   const hungry = kingMood(status.lastFed && new Date(status.lastFed.occurredAt), now) === 'hungry';
   const when = (e: KingEventView) => formatWhen(intl, new Date(e.occurredAt), now);
   // The server's lastSeen can be the feeding itself (a feeder sees him); then one chip says both.
@@ -228,9 +232,11 @@ export function HomeScreen({
       )}
 
       <section aria-labelledby="lately-heading">
-        <h2 id="lately-heading" className="section-title">
+        <h2 ref={latelyHeading} tabIndex={-1} id="lately-heading" className="section-title">
           <FormattedMessage {...m.lately} />
         </h2>
+        {photos.notice}
+        {photos.viewer}
         {undoneCount > 0 && (
           <p ref={undoneNotice} tabIndex={-1} role="status" className="screen-hint">
             <FormattedMessage {...ownMessages.undone} values={{ what: 'entry' }} />
@@ -248,6 +254,8 @@ export function HomeScreen({
                 event={e}
                 spots={spots}
                 time={when(e)}
+                onOpenPhoto={photos.open}
+                photoRef={e.photoId ? photos.linkRef(e.photoId) : undefined}
                 actions={
                   own?.canUndo(e.id) && (
                     <UndoOwnPost

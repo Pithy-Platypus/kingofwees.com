@@ -270,6 +270,75 @@ public sealed partial class KingFlowTests
     }
 
     [Fact]
+    public async Task An_entrys_photo_opens_in_the_viewer_over_Home_and_the_history_log_and_Escape_Back_and_a_reload_leave_the_page_in_place()
+    {
+        // On Home and /history a tapped photo used to open as the bare JPEG (Wallie, 2026-12-13). jsdom fires no cancel
+        // for Escape and keeps no page across a reload, so these are checked here.
+        var page = await app.NewPageAsync();
+        await page.GotoAsync("/about");
+        var key = Guid.NewGuid().ToString();
+        var older = UniqueName("Older");
+        var newer = UniqueName("Newer");
+        await PostPhoto(page, await PostSighting(page, key, older), key);
+        await PostPhoto(page, await PostSighting(page, key, newer), key);
+        var dialog = page.GetByRole(AriaRole.Dialog);
+        ILocator Thumbnail(string name) => page.GetByRole(AriaRole.Link, new() { NameRegex = new Regex($"^Photo from a sighting by {name}") });
+
+        // Home: the step before it is /about, so a second step back would show.
+        await page.GotoAsync("/");
+        await Thumbnail(newer).ClickAsync();
+
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync(new Regex($"^Photo from a sighting by {newer}"));
+        await Assertions.Expect(dialog.GetByText(new Regex(@"^1 of \d+$"))).ToBeVisibleAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("^[^?#]*/$"));
+        await AssertNoAxeViolations(page);
+
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync(new Regex($"^Photo from a sighting by {older}"));
+
+        // Escape reaches the viewer's keydown and the dialog's cancel: one step back, and focus on the photo last shown.
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(Thumbnail(older)).ToBeFocusedAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("^[^?#]*/$"));
+        await Assertions.Expect(page.GetByRole(AriaRole.List, new() { Name = "Lately" })).ToBeVisibleAsync();
+
+        // The browser's Back closes it and stays on Home.
+        await Thumbnail(newer).ClickAsync();
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("^[^?#]*/$"));
+
+        // A reload with the viewer open comes back to Home without it; a photo then opens and closes as before.
+        await Thumbnail(newer).ClickAsync();
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(Thumbnail(newer)).ToBeVisibleAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Thumbnail(newer).ClickAsync();
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("^[^?#]*/$"));
+        await Assertions.Expect(Thumbnail(newer)).ToBeFocusedAsync();
+
+        // The history log: the same viewer over the log, at the log's address.
+        await page.GotoAsync("/history");
+        await Thumbnail(older).ClickAsync();
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync(new Regex($"^Photo from a sighting by {older}"));
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/history$"));
+        await AssertNoAxeViolations(page);
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(dialog).ToHaveAccessibleNameAsync(new Regex($"^Photo from a sighting by {newer}"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(page).ToHaveURLAsync(new Regex("/history$"));
+        await Assertions.Expect(Thumbnail(newer)).ToBeFocusedAsync();
+    }
+
+    [Fact]
     public async Task An_admin_hides_a_photo_keeping_its_entry_and_shows_it_again()
     {
         var page = await app.NewPageAsync();

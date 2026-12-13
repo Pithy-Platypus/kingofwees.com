@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { isPlainClick } from '../routing/routes';
 import { defineMessages, FormattedMessage, useIntl, type NoMessageValues } from 'react-intl';
 import { photoUrl, type KingEventView, type SpotView } from './api';
 import { BowlIcon, EyeIcon } from './icons';
@@ -16,20 +17,41 @@ const m = defineMessages<Values>({
   },
 });
 
-/** `actions` (Undo on one's own recent entry, an admin's buttons) go on their own row under the entry. */
-type Props = { event: KingEventView; spots: SpotView[]; time: string; ref?: Ref<HTMLLIElement>; actions?: ReactNode };
+type Props = {
+  event: KingEventView;
+  spots: SpotView[];
+  time: string;
+  ref?: Ref<HTMLLIElement>;
+  /** Undo on one's own recent entry, an admin's buttons: on their own row under the entry. */
+  actions?: ReactNode;
+  /** A plain tap on the entry's photo opens the page's viewer (`useEntryPhotoViewer`); without it the photo is only a link. */
+  onOpenPhoto?: (photoId: string) => void;
+  photoRef?: Ref<HTMLAnchorElement>;
+};
+
+type ThumbnailProps = { id: string; description: string; onOpen?: (photoId: string) => void; ref?: Ref<HTMLAnchorElement> };
 
 // Browsers never show alt text on hover; the title does, on devices that hover (same text, so it isn't read twice).
-function PhotoThumbnail({ id, description }: { id: string; description: string }) {
+// A link to the full size either way: it works without JavaScript, in a new tab and from the long-press menu.
+function PhotoThumbnail({ id, description, onOpen, ref }: ThumbnailProps) {
   return (
-    <a href={photoUrl(id, 'full')} className="activity-photo">
+    <a
+      ref={ref}
+      href={photoUrl(id, 'full')}
+      className="activity-photo"
+      onClick={(e) => {
+        if (!onOpen || !isPlainClick(e)) return;
+        e.preventDefault();
+        onOpen(id);
+      }}
+    >
       <img src={photoUrl(id, 'small')} alt={description} title={description} loading="lazy" className="activity-photo-image" />
     </a>
   );
 }
 
 /** One line of activity, on Home (Lately) and the history page: who, what, where, when. */
-export function ActivityItem({ event: e, spots, time, ref, actions }: Props) {
+export function ActivityItem({ event: e, spots, time, ref, actions, onOpenPhoto, photoRef }: Props) {
   const intl = useIntl();
   const name = e.reporterName ?? intl.formatMessage(common.aNeighbor);
   // "Wet food and Treats · at Corner · left food out": whichever parts the entry has.
@@ -52,8 +74,7 @@ export function ActivityItem({ event: e, spots, time, ref, actions }: Props) {
         </strong>
         {detail && <span className="activity-detail">{detail}</span>}
       </span>
-      {/* A plain link to the full size: works without JavaScript, and the browser's own viewer zooms. */}
-      {e.photoId && <PhotoThumbnail id={e.photoId} description={entryPhotoAlt(intl, e, spots)} />}
+      {e.photoId && <PhotoThumbnail id={e.photoId} description={entryPhotoAlt(intl, e, spots)} onOpen={onOpenPhoto} ref={photoRef} />}
       <span className="activity-time">{time}</span>
       {actions && <div className="activity-actions">{actions}</div>}
     </li>

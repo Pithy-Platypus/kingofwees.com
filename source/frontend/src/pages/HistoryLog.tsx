@@ -12,6 +12,7 @@ import { Link } from '../routing/Link';
 import { AdminEntryActions } from './AdminEntryActions';
 import { adminMessages } from './adminMessages';
 import { LoadState } from './LoadState';
+import { useEntryPhotoViewer } from './useEntryPhotoViewer';
 
 type Values = {
   heading: NoMessageValues;
@@ -36,6 +37,8 @@ const m = defineMessages<Values>({
 });
 
 type Day = { key: string; date: Date; events: KingEventView[] };
+
+const NOTHING: KingEventView[] = [];
 
 // Days in the reader's own time zone; events arrive newest first, so days do too.
 function byDay(events: KingEventView[]): Day[] {
@@ -98,6 +101,7 @@ export function HistoryLog({ api, spots, now, admin, own, onUndone }: Props) {
     void retry();
   };
 
+  /** Loads the next older page and answers its entries (none when it failed). */
   const showOlder = async (before: string) => {
     setLoadingOlder(true);
     try {
@@ -105,12 +109,24 @@ export function HistoryLog({ api, spots, now, admin, own, onUndone }: Props) {
       setPage((shown) => shown && { events: [...shown.events, ...older.events], next: older.next });
       setOlderFailed(false);
       setFocusId(older.events[0]?.id ?? null);
+      return older.events;
     } catch {
       setOlderFailed(true);
+      return [];
     } finally {
       setLoadingOlder(false);
     }
   };
+
+  // An entry's photo opens in the viewer, over the log, among the loaded entries' photos; past the last it loads older ones.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const before = page?.next ?? null;
+  const photos = useEntryPhotoViewer({
+    events: page?.events ?? NOTHING,
+    spots,
+    heading,
+    older: before === null ? null : { loading: loadingOlder, load: () => showOlder(before) },
+  });
 
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
@@ -144,6 +160,8 @@ export function HistoryLog({ api, spots, now, admin, own, onUndone }: Props) {
                       spots={spots}
                       time={timeOf(e)}
                       ref={e.id === focusId ? firstNew : undefined}
+                      onOpenPhoto={photos.open}
+                      photoRef={e.photoId ? photos.linkRef(e.photoId) : undefined}
                       actions={
                         (undo || hide) && (
                           <>
@@ -175,9 +193,11 @@ export function HistoryLog({ api, spots, now, admin, own, onUndone }: Props) {
 
   return (
     <section aria-labelledby="log-heading" className="log-section">
-      <h2 id="log-heading" className="section-title">
+      <h2 ref={heading} tabIndex={-1} id="log-heading" className="section-title">
         <FormattedMessage {...m.heading} />
       </h2>
+      {photos.notice}
+      {photos.viewer}
       {undoneCount > 0 && (
         <p ref={undoneNotice} tabIndex={-1} role="status" className="screen-hint">
           <FormattedMessage {...ownMessages.undone} values={{ what: 'entry' }} />

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { HeatCell, HistoryPage as HistoryPageData } from '../king/api';
@@ -378,6 +378,82 @@ describe('HistoryPage — photos', () => {
     const link = await screen.findByRole('link', { name: 'Photo from a feeding by a neighbor at Porch, Oct 8, 2026, 9:05 AM' });
     expect(link).toHaveAttribute('href', '/api/king/photos/p1/full');
     expect(within(link).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/small');
+  });
+
+  it('opens a tapped photo in the viewer over the log and, past the last loaded one, loads the older entries', async () => {
+    const at = (d: number) => new Date(`2026-10-0${d}T09:05:00`).toISOString();
+    const newest = event({ id: 'a', kind: 'seen', occurredAt: at(8), reporterName: 'Sarah', photoId: 'p3' });
+    const plain = event({ id: 'b', kind: 'fed', occurredAt: at(7) });
+    const second = event({ id: 'c', kind: 'fed', occurredAt: at(7), reporterName: 'Kael', photoId: 'p2' });
+    const older = [event({ id: 'd', kind: 'seen', occurredAt: at(6) }), event({ id: 'e', kind: 'seen', occurredAt: at(5), reporterName: 'Mira', photoId: 'p1' })];
+    const api = fakeApi(undefined, { history: { events: [newest, plain, second], next: 'cursor-1' } });
+    renderInEnglish(<HistoryPage api={api} spots={[]} mapCenter={null} now={NOW} />);
+    api.getHistory.mockResolvedValue({ events: older, next: null });
+
+    await userEvent.click(await screen.findByRole('link', { name: /^Photo from a feeding by Kael/ }));
+
+    const viewer = screen.getByRole('dialog');
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p2/full');
+    expect(within(viewer).getByText('2 of 2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    expect(api.getHistory).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Next photo' }));
+
+    // The older page's first entry has no photo: the viewer moves onto the first that has.
+    await waitFor(() => expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/full'));
+    expect(api.getHistory).toHaveBeenLastCalledWith('cursor-1');
+    expect(within(viewer).getByText('3 of 3')).toBeInTheDocument();
+    expect(within(viewer).getByRole('button', { name: 'Next photo' })).toBeDisabled();
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: /^Photo from a sighting by Mira/ })).toHaveFocus();
+  });
+
+  it('stays on the last photo when the older entries can’t be loaded, and Next can ask again', async () => {
+    const entry = event({ id: 'a', kind: 'seen', occurredAt: new Date('2026-10-08T09:05:00').toISOString(), photoId: 'p3' });
+    const api = fakeApi(undefined, { history: { events: [entry], next: 'cursor-1' } });
+    renderInEnglish(<HistoryPage api={api} spots={[]} mapCenter={null} now={NOW} />);
+    await userEvent.click(await screen.findByRole('link', { name: /^Photo from a sighting/ }));
+    api.getHistory.mockRejectedValue(new ApiError(500));
+    const viewer = screen.getByRole('dialog');
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Next photo' }));
+
+    await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(viewer).getByText('1 of 1')).toBeInTheDocument());
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p3/full');
+    expect(within(viewer).getByRole('button', { name: 'Next photo' })).toBeEnabled();
+  });
+
+  it('says so over the log when a tapped photo is no longer there, and gives the heading focus when its entry is gone', async () => {
+    const entry = event({ id: 'a', kind: 'seen', occurredAt: new Date('2026-10-08T09:05:00').toISOString(), photoId: 'p3' });
+    const api = fakeApi(undefined, { history: { events: [entry], next: null } });
+    const own = fakeOwnUndo(['a']);
+    renderInEnglish(<HistoryPage api={api} spots={[]} mapCenter={null} now={NOW} own={own} />);
+    await userEvent.click(await screen.findByRole('link', { name: /^Photo from a sighting/ }));
+
+    fireEvent.error(within(screen.getByRole('dialog')).getByRole('img'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const log = screen.getByRole('region', { name: 'Every entry' });
+    expect(within(log).getByText('That photo isn’t here any more.')).toHaveFocus();
+
+    // An undo is on its way when the photo is tapped again: the log loads without the entry under the open viewer,
+    // which closes onto the heading (the thumbnail is gone).
+    let undone: () => void = () => {};
+    own.undoEntry.mockReturnValue(new Promise<void>((resolve) => (undone = resolve)));
+    api.getHistory.mockResolvedValue({ events: [], next: null });
+    await userEvent.click(within(log).getByRole('button', { name: 'Undo' }));
+    await userEvent.click(within(log).getByRole('button', { name: 'Undo it' }));
+    await userEvent.click(screen.getByRole('link', { name: /^Photo from a sighting/ }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    undone();
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Every entry' })).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'Every entry' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('leaves Photos to the footer, with no link of its own (Wallie, 2026-11-11, as Home since 2026-10-12)', () => {

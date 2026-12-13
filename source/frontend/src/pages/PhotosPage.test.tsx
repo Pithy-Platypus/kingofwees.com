@@ -271,6 +271,32 @@ describe('PhotosPage — the viewer', () => {
     expect(window.location.pathname).toBe('/photos');
   });
 
+  it('a loaded photo whose file no longer comes closes the viewer and says so above the grid', async () => {
+    // Hidden since the page was loaded: the list still holds it, the server answers 404 for the file.
+    const { api } = await openFirst();
+
+    fireEvent.error(picture(await dialog()));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('That photo isn’t here any more.')).toHaveFocus();
+    expect(window.location.pathname).toBe('/');
+    expect(api.getPhoto).not.toHaveBeenCalled();
+  });
+
+  it('a photo shown alone whose file doesn’t come says so too', async () => {
+    const old = photo({ id: 'p-old', postedAt: day(1) });
+    const api = fakeApi(undefined, { photos: { photos: [shared, onSighting], next: 'cursor-1' } });
+    api.getPhoto.mockResolvedValue(old);
+    window.history.replaceState(null, '', '/photos/p-old');
+    renderPage({ api });
+
+    fireEvent.error(picture(await dialog()));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('That photo isn’t here any more.')).toHaveFocus();
+    expect(window.location.pathname).toBe('/photos');
+  });
+
   it('Next past the last loaded photo fetches the older page and moves on to it', async () => {
     const api = fakeApi();
     api.getPhotos.mockImplementation(async (before) =>

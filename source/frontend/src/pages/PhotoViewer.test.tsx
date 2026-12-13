@@ -18,6 +18,7 @@ const renderViewer = ({ photos = three, index = 1, hasOlder = false, loadingOlde
   const onIndex = vi.fn();
   const onLoadOlder = vi.fn();
   const onClose = vi.fn();
+  const onGone = vi.fn();
   const view = renderInEnglish(
     <PhotoViewer
       photos={photos}
@@ -28,6 +29,7 @@ const renderViewer = ({ photos = three, index = 1, hasOlder = false, loadingOlde
       onIndex={onIndex}
       onLoadOlder={onLoadOlder}
       onClose={onClose}
+      onGone={onGone}
     />,
   );
   const again = (changes: Options) =>
@@ -41,9 +43,10 @@ const renderViewer = ({ photos = three, index = 1, hasOlder = false, loadingOlde
         onIndex={onIndex}
         onLoadOlder={onLoadOlder}
         onClose={onClose}
+        onGone={onGone}
       />,
     );
-  return { onIndex, onLoadOlder, onClose, again };
+  return { onIndex, onLoadOlder, onClose, onGone, again };
 };
 
 const dialog = () => screen.getByRole('dialog');
@@ -123,6 +126,15 @@ describe('PhotoViewer', () => {
     fireEvent.keyDown(dialog(), { key: 'a' });
 
     expect(onClose).toHaveBeenCalledTimes(4);
+  });
+
+  it('tells the page when the photo’s file doesn’t load', () => {
+    const { onGone, onClose } = renderViewer();
+
+    fireEvent.error(screen.getByRole('img'));
+
+    expect(onGone).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('a tap on the photo itself does not close it', () => {

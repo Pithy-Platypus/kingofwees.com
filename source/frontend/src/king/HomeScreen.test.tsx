@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import L from 'leaflet';
@@ -257,6 +257,56 @@ describe('HomeScreen — photos', () => {
     expect(within(link).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/small');
     // Alt text is never shown on hover; the title is, on devices that hover.
     expect(within(link).getByRole('img')).toHaveAttribute('title', 'Photo from a sighting by Sarah, Oct 8, 2026, 11:30 AM');
+  });
+
+  it('opens a tapped photo in the viewer over Home, among Lately’s photos, and closes back onto its thumbnail', async () => {
+    const feeding = event({ id: 'f', kind: 'fed', occurredAt: new Date('2026-10-08T09:00:00').toISOString(), reporterName: 'Kael', photoId: 'p0' });
+    const plain = event({ id: 'n', kind: 'seen', occurredAt: new Date('2026-10-08T10:00:00').toISOString() });
+    // The avatar's photo was shared on its own: it is no entry's, so the viewer doesn't count it.
+    const status = { ...emptyStatus, recent: [sighting, plain, feeding], latestPhoto: photo({ id: 'shared' }) };
+    renderInEnglish(<HomeScreen status={status} now={NOW} onFed={noop} onSeen={noop} />);
+    const link = within(screen.getByRole('list', { name: 'Lately' })).getByRole('link', { name: /^Photo from a sighting by Sarah/ });
+
+    await userEvent.click(link);
+
+    const viewer = screen.getByRole('dialog', { name: 'Photo from a sighting by Sarah, Oct 8, 2026, 11:30 AM' });
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p1/full');
+    expect(within(viewer).getByText('1 of 2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Next photo' }));
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', '/api/king/photos/p0/full');
+    // Lately is all Home has: nothing older to ask for.
+    expect(within(viewer).getByRole('button', { name: 'Next photo' })).toBeDisabled();
+
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(screen.getByRole('list', { name: 'Lately' })).getByRole('link', { name: /^Photo from a feeding by Kael/ })).toHaveFocus();
+  });
+
+  it('says so under Lately when a tapped photo is no longer there', async () => {
+    renderInEnglish(<HomeScreen status={{ ...emptyStatus, recent: [sighting] }} now={NOW} onFed={noop} onSeen={noop} />);
+    await userEvent.click(within(screen.getByRole('list', { name: 'Lately' })).getByRole('link'));
+
+    // Home keeps the status it loaded at start; the photo was hidden since, so its file is a 404.
+    fireEvent.error(within(screen.getByRole('dialog')).getByRole('img'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const notice = screen.getByText('That photo isn’t here any more.');
+    expect(notice).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Lately' })).toContainElement(notice);
+  });
+
+  it('gives the heading over Lately the focus when the photo’s line is gone on close', async () => {
+    const { rerender } = renderInEnglish(<HomeScreen status={{ ...emptyStatus, recent: [sighting] }} now={NOW} onFed={noop} onSeen={noop} />);
+    await userEvent.click(within(screen.getByRole('list', { name: 'Lately' })).getByRole('link'));
+
+    rerender(<HomeScreen status={emptyStatus} now={NOW} onFed={noop} onSeen={noop} />);
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Lately' })).toHaveFocus());
+    // Focusable by the page only: not a stop for the Tab key.
+    expect(screen.getByRole('heading', { name: 'Lately' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows no thumbnail on a line without a photo', () => {
