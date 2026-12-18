@@ -23,10 +23,7 @@ public sealed class BlobAppFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         using var cts = new CancellationTokenSource(StartupTimeout);
-        var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.KingOfWees_AppHost>(
-            ["PersistData=false"], cts.Token);
-        _app = await builder.BuildAsync(cts.Token);
-        await _app.StartAsync(cts.Token);
+        _app = await StoreTestAppHost.StartAsync("storage", cts.Token);
         await _app.ResourceNotifications.WaitForResourceHealthyAsync("photos", cts.Token);
         // Azurite's account connection string plus ";ContainerName=photos", which BlobServiceClient doesn't take.
         var connectionString = await _app.GetConnectionStringAsync("photos", cts.Token);

@@ -38,10 +38,7 @@ public sealed class MongoAppFixture : IAsyncLifetime
         }
 
         using var cts = new CancellationTokenSource(StartupTimeout);
-        var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.KingOfWees_AppHost>(
-            ["PersistData=false"], cts.Token);
-        _app = await builder.BuildAsync(cts.Token);
-        await _app.StartAsync(cts.Token);
+        _app = await StoreTestAppHost.StartAsync("mongo", cts.Token);
         await _app.ResourceNotifications.WaitForResourceHealthyAsync("mongo", cts.Token);
         _connectionString = await _app.GetConnectionStringAsync("mongo", cts.Token);
         _client = new MongoClient(_connectionString);

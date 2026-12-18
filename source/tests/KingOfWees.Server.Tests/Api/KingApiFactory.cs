@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Time.Testing;
 
 namespace KingOfWees.Server.Tests.Api;
@@ -60,6 +61,11 @@ public sealed class KingApiFactory(int writesPerMinute = 100, params (string Key
         }
         builder.ConfigureServices(services =>
         {
+            // The server's console log was most of the test run's output; tests that read logs add their own provider.
+            foreach (var console in services.Where(s => s.ImplementationType == typeof(ConsoleLoggerProvider)).ToList())
+            {
+                services.Remove(console);
+            }
             services.RemoveAll<IKingEventStore>();
             services.AddSingleton<IKingEventStore>(Store);
             services.RemoveAll<ISpotStore>();

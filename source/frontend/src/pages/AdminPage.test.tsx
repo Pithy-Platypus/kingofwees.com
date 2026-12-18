@@ -430,8 +430,10 @@ describe('AdminPage — renaming a place', () => {
 
 type RecordOverrides = Partial<Omit<ActivityRecord, 'touched'>> & Pick<ActivityRecord, 'action'> & { touched?: Partial<AdminTouched> };
 
+let records = 0;
+
 const record = (overrides: RecordOverrides): ActivityRecord => ({
-  id: `r-${overrides.action}`,
+  id: `r-${++records}`,
   at: NOW.toISOString(),
   adminName: 'Wallie',
   address: '203.0.113.7',

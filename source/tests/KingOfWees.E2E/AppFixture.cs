@@ -3,6 +3,8 @@ using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Dotnet;
 using Aspire.Hosting.Testing;
 using KingOfWees.E2E;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using System.Security.Cryptography;
 using System.Text;
@@ -64,11 +66,31 @@ public sealed class AppFixture : IAsyncLifetime
             // that sends a GB X-Forwarded-For sees posting closed.
             .WithEnvironment("King__Posting__CountryDatabase", Path.Combine(AppContext.BaseDirectory, "TestData", "GeoIP2-Country-Test.mmdb"))
             .WithEnvironment("King__Proxy__TrustForwardedFor", "true");
+        // The containers' and the server's own logs (thousands of lines a run) stay out of the test output; what a
+        // resource writes to its error stream still shows.
+        // Nor do the health probes that fail, as they should, until a container is ready.
+        builder.Services.AddLogging(logging => logging.AddFilter((category, level) =>
+            level >= LogLevel.Warning && category?.StartsWith("Microsoft.Extensions.Diagnostics.HealthChecks", StringComparison.Ordinal) != true));
         _app = await builder.BuildAsync(cts.Token);
         await _app.StartAsync(cts.Token);
         await _app.ResourceNotifications.WaitForResourceHealthyAsync("server", cts.Token);
         await _app.ResourceNotifications.WaitForResourceAsync("webfrontend", KnownResourceStates.Running, cts.Token);
         BaseUrl = _app.GetEndpoint("webfrontend", "http");
+        // Running means only that Vite's process started. It exits when another dev server holds this project
+        // (`aspire run` left up), and every test would then wait out its own 30 seconds: fail here, once, instead.
+        using var http = new HttpClient();
+        while (true)
+        {
+            try
+            {
+                (await http.GetAsync(BaseUrl, cts.Token)).EnsureSuccessStatusCode();
+                break;
+            }
+            catch (HttpRequestException)
+            {
+                await Task.Delay(250, cts.Token);
+            }
+        }
 
         _playwright = await Playwright.CreateAsync();
         _browser = await _playwright.Chromium.LaunchAsync();

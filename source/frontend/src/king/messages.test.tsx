@@ -4,7 +4,7 @@ import { event, photo, spot } from '../test/fakeApi';
 import { entryPhotoAlt, photoAlt } from './messages';
 
 // English, in the test's own time zone (dates are shown in the reader's).
-const intl = createIntl({ locale: 'en-US', messages: {} });
+const intl = createIntl({ locale: 'en-US', defaultLocale: 'en-US', messages: {} });
 const at = '2026-10-08T16:12:00';
 
 describe('photo alt texts', () => {
