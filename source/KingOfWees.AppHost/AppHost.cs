@@ -5,8 +5,7 @@ var builder = DistributedApplication.CreateBuilder(args);
 // Tests pass PersistData=false so they never share the dev data volumes.
 var persistData = builder.Configuration.GetValue("PersistData", true);
 
-// Pinned: Aspire 17 defaults to mongo:9.0, and the dev data volume was written by 8.3.
-var mongo = builder.AddMongoDB("mongo").WithImageTag("8.3");
+var mongo = builder.AddMongoDB("mongo");
 if (persistData)
 {
     mongo.WithDataVolume();

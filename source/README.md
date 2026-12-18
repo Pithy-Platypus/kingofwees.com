@@ -26,7 +26,7 @@ Dev data persists in Docker volumes (Mongo and Azurite). Tests run the AppHost w
 An empty local database makes `/history`'s charts empty too. With `aspire run` up, copy the `king` connection string from the dashboard's **mongo** resource and run:
 
 ```sh
-dotnet run source/tools/seed-local.cs -- "mongodb://admin:<password>@localhost:<port>/king?authSource=admin&authMechanism=SCRAM-SHA-256"
+dotnet run source/tools/seed-local.cs -- "mongodb://admin:<password>@localhost:<port>/king?authSource=admin&authMechanism=SCRAM-SHA-256&tls=true"
 ```
 
 Forty-five days of made-up entries (`tools/README.md`). Localhost only; rerunning replaces only the seeded rows.

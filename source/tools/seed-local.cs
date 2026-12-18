@@ -2,7 +2,7 @@
 
 // Fills the LOCAL dev database with 45 days of made-up entries so /history has something to chart.
 // Run (with `aspire run` up; the connection string is on the dashboard's mongo resource):
-//   dotnet run source/tools/seed-local.cs -- "mongodb://admin:<password>@localhost:<port>/king?authSource=admin&authMechanism=SCRAM-SHA-256"
+//   dotnet run source/tools/seed-local.cs -- "mongodb://admin:<password>@localhost:<port>/king?authSource=admin&authMechanism=SCRAM-SHA-256&tls=true"
 // Refuses any host but localhost. Rerunning replaces only what it seeded (reporter keys starting "seed-"); your own entries stay.
 using System.Text.Json;
 using KingOfWees.Server.King;
